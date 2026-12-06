@@ -9,8 +9,10 @@
 # (fetched first): what goes on the machine is what was reviewed and merged, never a local edit.
 # It runs nixos-rebuild switch --flake .#HOST --target-host root@HOST (built here, copied over ssh),
 # then prints the generation before and after, whether host-theater restarted, and the root actor's
-# answer to status (through ssh: its control port is loopback-only and fenced). A rollback needs no
-# clean tree: it goes back to what ran before, whatever this checkout holds.
+# answer to status, asked the way anyone asks it (0298): root's client from this flake, over TLS to
+# HOST:7900, pinning the certificate whose sha256 it reads over ssh (ssh vouches for it), signing as
+# the desktop key (ROOT_KEY, default ~/.config/root/desktop.key; ROOT_AS, default desktop). A
+# rollback needs no clean tree: it goes back to what ran before, whatever this checkout holds.
 #
 # With --as NAME it posts the deploy in the field's host conversation (who, commit, generation,
 # status) through experiment's lib/chat (HOST_CHAT); without it, it prints the line to post.
@@ -36,7 +38,15 @@ ssh=(ssh -o BatchMode=yes -o ConnectTimeout=15 "root@$host")
 on() { "${ssh[@]}" "$@"; }
 gen() { on 'readlink /nix/var/nix/profiles/system'; }
 inv() { on 'systemctl show host-theater -p InvocationID --value'; }
-status() { on 'exec 3<>/dev/tcp/127.0.0.1/7900 && printf "status\n" >&3 && timeout 5 head -1 <&3' 2>&1 || true; }
+status() {
+  local client pin addr
+  client=$(nix build --no-link --print-out-paths .#root-client)/bin/root || { echo "no root client"; return; }
+  pin=$(on 'cat /var/lib/host/tls/cert.pem' | "$client" fingerprint /dev/stdin) || { echo "no certificate on $host"; return; }
+  addr=$(ssh -G "$host" | awk '/^hostname /{print $2; exit}')
+  [[ $addr == *:* ]] && addr="[$addr]"
+  "$client" --host "$host" --connect "$addr:7900" --pin "$pin" \
+    --key "${ROOT_KEY:-$HOME/.config/root/desktop.key}" --as "${ROOT_AS:-desktop}" status 2>&1 || true
+}
 
 if [ $rollback = 0 ]; then
   [ -z "$(git status --porcelain)" ] || { echo "deploy: the working tree isn't clean; deploy only what's merged"; git status --short; exit 1; }

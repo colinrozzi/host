@@ -1,13 +1,17 @@
 # One Theater process (0295; doc/one-daemon): the root actor, run by `theater spawn` under systemd as
 # the host user, and nothing else. theater is the flake's pinned input (flake.lock pins its rev and
-# narHash); the root's wasm is built by nix from root/ (ivo, 0294) and installed root-owned with its
-# manifest in /etc/host/root. Services' manifests come only from /etc/host/manifests (root's; the
-# root actor resolves a name there, never a path from a request).
+# narHash); the root's wasm comes from colinrozzi/root (the `root` input, 0297) and is installed
+# root-owned with its manifest and allowlist in /etc/host/root. Services' manifests come only from
+# /etc/host/manifests (root's; the root actor resolves a name there, never a path from a request).
 #
-# The control port, 127.0.0.1:7900, is the machine's root of trust: start and stop are code
-# execution (lux). Loopback isn't enough, so an nftables output rule on lo lets only root, admin and
-# the host user itself reach it (the root actor can't see a peer's uid through Theater's tcp handler,
-# ivo), as sup-field-local fences :7792 on server3.
+# The way in (0298): root's one listener, 7900 on every address, is TLS only, and every connection
+# signs a challenge with a key on the allowlist (keys/allowlist, reviewed) and gets only that key's
+# rights. The certificate and its key are made on first boot by host-tls, as the host user; the key
+# never leaves /var/lib/host/tls (0600), and root itself reads only the certificate. 7900 is open in
+# the firewall for that (colin approves the public port). The nftables output rule on lo stays as
+# defence in depth: on the machine itself, only root, admin and the host user reach 7900 at all,
+# through its own public addresses too (that traffic also leaves by lo; the VM test checks it). From
+# the network, the challenge is the guard.
 { config, lib, pkgs, ... }:
 let
   cfg = config.host;
@@ -18,7 +22,9 @@ in
     rootWasm = lib.mkOption { type = lib.types.nullOr lib.types.path; default = null;
       description = "the root actor's wasm (null until root/ exists: the unit is then left out)"; };
     rootManifest = lib.mkOption { type = lib.types.nullOr lib.types.path; default = null;
-      description = "root/manifest.toml, its package = \"@ROOT_WASM@\""; };
+      description = "root's manifest.toml, its package = \"@ROOT_WASM@\", its host = @HOST_NAME@"; };
+    rootAllowlist = lib.mkOption { type = lib.types.nullOr lib.types.path; default = null;
+      description = "root's allowlist: NAME PUBKEY RIGHT... per line (colinrozzi/root README)"; };
     controlPort = lib.mkOption { type = lib.types.port; default = 7900; };
   };
 
@@ -39,20 +45,53 @@ in
           }
         '';
       };
+      # root's way in, TLS and a key challenge (0298): open to the network by name
+      networking.firewall.allowedTCPPorts = [ cfg.controlPort ];
       users.users.admin.uid = 1000;
       users.users.host.uid = 900;
     }
     (lib.mkIf (cfg.rootWasm != null) {
       environment.etc."host/root/root.wasm".source = cfg.rootWasm;
-      environment.etc."host/root/manifest.toml".text =
-        lib.replaceStrings [ "@ROOT_WASM@" ] [ "/etc/host/root/root.wasm" ] (builtins.readFile cfg.rootManifest);
+      environment.etc."host/root/manifest.toml".text = lib.replaceStrings
+        [ "@ROOT_WASM@" "@HOST_NAME@" ] [ "/etc/host/root/root.wasm" config.networking.hostName ]
+        (builtins.readFile cfg.rootManifest);
+      environment.etc."host/root/allowlist".source = cfg.rootAllowlist;
+
+      # root's TLS certificate and key, made once, as the host user, in its state dir (the key
+      # 0600, never copied anywhere): self-signed, since clients pin the certificate's sha256
+      # (`root fingerprint /var/lib/host/tls/cert.pem`). Delete both to rotate them.
+      systemd.services.host-tls = {
+        description = "root's TLS certificate, made once (0298)";
+        wantedBy = [ "host-theater.service" ];
+        before = [ "host-theater.service" ];
+        path = [ pkgs.openssl ];
+        serviceConfig = {
+          Type = "oneshot";
+          RemainAfterExit = true;
+          User = "host";
+          Group = "host";
+          StateDirectory = "host";
+          UMask = "0077";
+        };
+        script = ''
+          d=/var/lib/host/tls
+          if [ ! -s $d/key.pem ] || [ ! -s $d/cert.pem ]; then
+            mkdir -p $d
+            openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 36500 \
+              -subj "/CN=${config.networking.hostName}" -keyout $d/key.pem.new -out $d/cert.pem.new
+            mv $d/key.pem.new $d/key.pem
+            mv $d/cert.pem.new $d/cert.pem
+          fi
+        '';
+      };
 
       systemd.services.host-theater = {
         description = "the host's one Theater process: the root actor (0295)";
         wantedBy = [ "multi-user.target" ];
-        after = [ "network-online.target" "nftables.service" ];
+        after = [ "network-online.target" "nftables.service" "host-tls.service" ];
         wants = [ "network-online.target" ];
-        restartTriggers = [ cfg.rootWasm cfg.rootManifest ];
+        requires = [ "host-tls.service" ];
+        restartTriggers = [ cfg.rootWasm cfg.rootManifest cfg.rootAllowlist ];
         serviceConfig = {
           ExecStart = "${cfg.theater}/bin/theater spawn /etc/host/root/manifest.toml";
           Restart = "always";

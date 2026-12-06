@@ -6,9 +6,24 @@
 #   - the control port 127.0.0.1:7900 is fenced: root, admin and the host user reach it, any other
 #     user is refused (a stand-in listener until the root actor exists)
 #   - with root/ present: the unit runs hardened as the host user, and the root answers status
-{ pkgs, modules, hasRoot }:
+#   - the way in (0298), from the client over the network with root's client and test keys (never
+#     the real allowlist): a read key gets status in full and is refused start; an operate key is
+#     refused list; an unknown key is denied; a wrong pin and plain TCP get nothing; the TLS key is
+#     the host user's, 0600; on the server, the lo fence also holds through its own addresses
+{ pkgs, modules, hasRoot, rootClient }:
 let
   ssh-keys = import "${pkgs.path}/nixos/tests/ssh-keys.nix" pkgs;
+  # test-only keys from fixed seeds, and the allowlist the VM's root reads
+  testKeys = pkgs.runCommand "root-test-keys" { } ''
+    mkdir $out
+    i=1
+    for k in vmread vmop stranger; do
+      printf '%064x\n' $i > $out/$k.key
+      i=$((i + 1))
+    done
+    echo "vmread $(${rootClient}/bin/root pubkey $out/vmread.key) read" >> $out/allowlist
+    echo "vmop $(${rootClient}/bin/root pubkey $out/vmop.key) start:* stop:*" >> $out/allowlist
+  '';
 in
 pkgs.testers.runNixOSTest {
   name = "server2";
@@ -16,11 +31,12 @@ pkgs.testers.runNixOSTest {
     imports = modules;
     users.users.root.openssh.authorizedKeys.keys = lib.mkForce [ ssh-keys.snakeOilPublicKey ];
     users.users.other = { isNormalUser = true; };
-    environment.systemPackages = [ pkgs.netcat-openbsd pkgs.python3 ];
+    host.rootAllowlist = lib.mkForce "${testKeys}/allowlist";
+    environment.systemPackages = [ pkgs.netcat-openbsd pkgs.python3 rootClient ];
     virtualisation.memorySize = 1024;
   };
   nodes.client = { ... }: {
-    environment.systemPackages = [ pkgs.netcat-openbsd ];
+    environment.systemPackages = [ pkgs.netcat-openbsd rootClient ];
   };
   testScript = ''
     has_root = ${if hasRoot then "True" else "False"}
@@ -70,8 +86,36 @@ pkgs.testers.runNixOSTest {
             props = server.succeed("systemctl show host-theater -p User -p NoNewPrivileges -p ProtectSystem -p ProtectHome -p PrivateTmp")
             for want in ("User=host", "NoNewPrivileges=yes", "ProtectSystem=strict", "ProtectHome=yes", "PrivateTmp=yes"):
                 assert want in props, props
-            out = server.succeed("printf 'status\\n' | nc -q 2 -w 5 127.0.0.1 7900")
-            # all of it, disk too: df runs under the hardened unit (0294's protocol, root/src/lib.rs)
+            key = server.succeed("stat -c '%U %a' /var/lib/host/tls/key.pem").strip()
+            assert key == "host 600", f"the TLS key is {key}"
+
+        with subtest("the way in: TLS and a key, from the network (0298)"):
+            pin = server.succeed("root fingerprint /var/lib/host/tls/cert.pem").strip()
+            ask = f"root --host server --connect server:7900 --pin {pin}"
+            out = client.succeed(f"{ask} --key ${testKeys}/vmread.key --as vmread status")
+            # all of it, disk too: df runs under the hardened unit
             assert out.startswith("ok uptime_s=") and "disk_total_kb=" in out, out
+            out = client.fail(f"{ask} --key ${testKeys}/vmread.key --as vmread start x")
+            assert out.strip() == "err not allowed", out
+            out = client.fail(f"{ask} --key ${testKeys}/vmop.key --as vmop list")
+            assert out.strip() == "err not allowed", out
+            out = client.fail(f"{ask} --key ${testKeys}/vmop.key --as vmop start nothere")
+            assert out.startswith("err no manifest for nothere"), out
+            out = client.fail(f"{ask} --key ${testKeys}/stranger.key --as stranger status")
+            assert out.strip() == "err denied", out
+            out = client.fail(f"root --host server --connect server:7900 --pin {'0' * 64} --key ${testKeys}/vmread.key --as vmread status 2>&1")
+            assert "doesn't match the pin" in out, out
+            out = client.succeed("printf 'status\\n' | nc -q 2 -w 5 server 7900 | tr -d '\\0' || true")
+            assert "ok" not in out and "root" not in out, f"plain TCP got {out!r}"
+            journal = server.succeed("journalctl -u host-theater --no-pager")
+            assert "authenticated as vmread" in journal and "vmread: start x -> err not allowed" in journal, journal[-2000:]
+
+        with subtest("the lo fence holds through the server's own addresses too"):
+            # local traffic to the machine's own address leaves by lo as well, so the fence covers it
+            for fam in ("-4", "-6"):
+                own = server.succeed(f"ip {fam} -o addr show dev eth1 scope global | awk '{{print $4}}' | cut -d/ -f1 | head -1").strip()
+                server.succeed(f"nc -z -w 3 {own} 7900")
+                out = server.fail(f"runuser -u other -- nc -z -w 3 {own} 7900 2>&1")
+                assert "runuser:" not in out, out
   '';
 }

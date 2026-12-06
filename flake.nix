@@ -7,9 +7,10 @@
     # theater at a main rev; flake.lock pins its rev and narHash, so the binary is the one this
     # source builds. It keeps its own nixpkgs, as its CI builds it.
     theater.url = "github:colinrozzi/theater/fe5e854eb502ec7434bda104e8d6e4db715b036b";
-    # the root actor (colinrozzi/root, 0297): pinned in flake.lock, with its own lock, so the wasm is
+    # the root actor (colinrozzi/root, 0297), at release v0.2.1: pinned in flake.lock (rev and narHash),
+    # with its own lock, so the wasm is
     # the one that repo builds and releases (nix build github:colinrozzi/root/<rev>#root-wasm)
-    root.url = "github:colinrozzi/root/f1ee214";
+    root.url = "github:colinrozzi/root/v0.2.1";
   };
 
   outputs = { self, nixpkgs, disko, theater, root, ... }:
@@ -18,11 +19,15 @@
       pkgs = import nixpkgs { inherit system; };
       theaterPkg = theater.packages.${system}.theater;
       rootWasm = root.packages.${system}.root-wasm;
+      # the client (`root`): bin/deploy's status check, and the VM test's
+      rootClient = root.packages.${system}.client;
       hostModule = {
         host.theater = theaterPkg;
         host.rootWasm = "${rootWasm}/root.wasm";
         # by content, as a file of its own, so the unit changes only when the manifest does
         host.rootManifest = builtins.path { path = "${root}/manifest.toml"; name = "manifest.toml"; };
+        # the keys that may connect, and their rights (0298): reviewed, in this repo
+        host.rootAllowlist = ./keys/allowlist;
       };
     in
     {
@@ -37,11 +42,11 @@
         ];
       };
 
-      packages.${system} = { theater = theaterPkg; root = rootWasm; };
+      packages.${system} = { theater = theaterPkg; root = rootWasm; root-client = rootClient; };
 
       # the root actor's own test (test.sh under theater) is in colinrozzi/root's CI; here the VM test
       checks.${system}.server2 = import ./tests/server2.nix {
-        inherit pkgs;
+        inherit pkgs rootClient;
         hasRoot = true;
         modules = [ ./modules/base.nix ./modules/host.nix hostModule ];
       };
