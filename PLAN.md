@@ -55,9 +55,12 @@ listener.
    server_tls, never into its filesystem grant. Login is a separate small
    service the front asks (today's forward_auth shape), so password hashes and
    session state never sit in the public actor. The front only routes.
-3. **Secrets on the chain (0306) before private routes move.** A login's
-   password and TOTP code land on the actor's chain today. Either 0306's
-   redaction lands first, or login stays on server3 until it does.
+3. **Chain readers are admins (colin, 12-06).** A login's password and TOTP
+   code land on the actor's chain. colin's rule: anyone who can read chains is
+   a runtime admin, who has native access to the keys anyway, so this is
+   accepted for now and 0306 stays parked. What follows: chain access on a
+   host stays admin-only (no management port or chain stream reachable by
+   anything but root's admins), and host's VM test asserts it.
 4. **Every public listener follows the port rules:** a deadline on each wait,
    in a per-connection task; connection and line limits; and a silent-client
    test in host's VM test (one connection held open while a good one still
