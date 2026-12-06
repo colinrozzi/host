@@ -7,7 +7,8 @@
 # only once colin's root key lives off the desktop (a device of his).
 #
 # admin: a non-root user that may reach the root actor's control port (host.nix fences it) and read
-# the journal, and nothing else. Its key (keys/admin.pub) waits for colin to say who holds it.
+# the journal, and nothing else. Its key (keys/admin.pub) is colin's desktop key too for now (colin
+# 12-05: "make it exist and then make it good"), which adds no exposure; its own key comes later.
 { lib, pkgs, ... }:
 let
   keys = f: lib.filter (l: l != "" && !(lib.hasPrefix "#" l)) (lib.splitString "\n" (builtins.readFile f));

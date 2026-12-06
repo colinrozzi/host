@@ -64,8 +64,9 @@ we want to start before that lands.
   the desktop under colin's account, where every agent runs as the same uid
   (the 0213 limit), so today every desktop agent can get root here, as on
   server3. The separation becomes real only once colin's root key lives off the
-  desktop. `admin` (`keys/admin.pub`, empty until colin names its holder) may
-  reach the control port and read the journal, nothing else.
+  desktop. `admin` (`keys/admin.pub`, colin's desktop key too for now: "make it
+  exist and then make it good") may reach the control port and read the
+  journal, nothing else.
 - `modules/host.nix`: the one unit, `host-theater`: `theater spawn
   /etc/host/root/manifest.toml` as the `host` user, `Restart=always`, state in
   /var/lib/host, with systemd hardening (no new privileges, read-only system,

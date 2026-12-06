@@ -1,1 +1,3 @@
-# admin: one key per line; empty until colin says who holds it (base.nix)
+# admin: one key per line. For now colin's desktop key, as root's (colin 12-05: "make it exist and then
+# make it good"); a key of its own is a later one-line change
+ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBcQMd0vB/68JZEs7oXB5YNZhDV9o2Cw+4AUbckpzCZi colinrozzi@gmail.com
