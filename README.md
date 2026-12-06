@@ -163,14 +163,15 @@ CI (`.github/workflows/vm-test.yml`) runs it on every PR.
 
 ## Installing server2 (colin's step, after review)
 
-server2 (45.56.119.74, Linode) is wiped by this. Two settings in Linode's
-dashboard first:
-- **Boot:** its configuration profile must boot "Direct Disk" (GRUB from the
-  disk), with "Auto-configure networking" off.
-- **Memory:** nixos-anywhere loads a NixOS installer into memory with kexec,
-  and 1 GB is tight for it. If the kexec step fails for memory, boot the Linode
-  into Rescue mode and run the same command against the rescue system, or
-  resize the Linode for the install.
+server2 (45.56.119.74, Linode) is wiped by this. Installed 12-06 from 4f002b1
+(tova, colin). Two Linode settings, in this order:
+- **Memory, before:** nixos-anywhere loads a NixOS installer into memory with
+  kexec, which needed 2 GB. On a 1 GB Linode, resize to 2 GB for the install
+  (and back after, if wanted).
+- **Boot, after:** once the install is done, set the configuration profile's
+  kernel to "Direct Disk" (GRUB from the disk), with "Auto-configure
+  networking" off. Not before: until the install, the disk is the old system's,
+  which Direct Disk can't boot.
 
 From the desktop, in this repo at the reviewed commit:
 
