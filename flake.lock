@@ -181,16 +181,16 @@
         "theater": "theater"
       },
       "locked": {
-        "lastModified": 1796579410,
-        "narHash": "sha256-R/aOtd3LyaFrOGpA8Hr2kJOFx7xS2n4gp0NuGX3Uv2Y=",
+        "lastModified": 1796581195,
+        "narHash": "sha256-IyOc/Cm86KaMOQaA0eOdbsf/ZyEjwGU0MwIkI14NftY=",
         "owner": "colinrozzi",
         "repo": "root",
-        "rev": "c7040891eab150f1f4ec527cd53ecc648f7dca7a",
+        "rev": "38563e2ad31d3a44113c72e5ac18fdc2549c2bba",
         "type": "github"
       },
       "original": {
         "owner": "colinrozzi",
-        "ref": "c7040891eab1",
+        "ref": "v0.2.1",
         "repo": "root",
         "type": "github"
       }
