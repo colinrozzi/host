@@ -43,3 +43,26 @@ listener.
   process, runtime, keys), with empty values where it needs none.
 - A deploy is a reviewed host commit (bin/deploy refuses anything else).
 - New public ports open only with colin's approval.
+
+## Conditions each step inherits (lux, 2026-12-06)
+
+1. **Root delegates, it doesn't use (0310).** As Theater's key handler already
+   splits using a key from delegating it, root may hand a child what that
+   child's manifest lists without being able to use it itself. Child manifests
+   come only from host's reviewed list, pinned by hash. The test: root's own
+   use of tcp, filesystem and keys does not grow when a service is added.
+2. **The front holds no secrets.** Its TLS keys go to the tcp handler's
+   server_tls, never into its filesystem grant. Login is a separate small
+   service the front asks (today's forward_auth shape), so password hashes and
+   session state never sit in the public actor. The front only routes.
+3. **Secrets on the chain (0306) before private routes move.** A login's
+   password and TOTP code land on the actor's chain today. Either 0306's
+   redaction lands first, or login stays on server3 until it does.
+4. **Every public listener follows the port rules:** a deadline on each wait,
+   in a per-connection task; connection and line limits; and a silent-client
+   test in host's VM test (one connection held open while a good one still
+   answers) before the port opens.
+5. **Node keys are single-purpose.** server2's node key signs field.seen only;
+   it reaches the peers' gate-keys through field-trust (person-approved) and is
+   never pinned for anything else. The off-site copy holds no private/ (it
+   never leaves a node), so backing up private is its own question.
