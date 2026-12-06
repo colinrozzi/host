@@ -35,8 +35,8 @@ The design is doc/one-daemon in the field. First machine: server2.
 
 ## Reaching it
 
-First by ssh tunnel only (`ssh -L` to the root's loopback control port);
-later through a signed door.
+Through root's way in (0298): TLS to port 7900 and a key on the allowlist,
+with the `root` client. ssh stays as the break-glass while that proves itself.
 
 ## The root actor ([colinrozzi/root](https://github.com/colinrozzi/root), 0294, 0297)
 
@@ -52,9 +52,29 @@ root.wasm and its manifest.toml in /etc/host/root, and runs it with
 - **Child manifests** go in /etc/host/manifests, root's and read-only to the
   host user; each states every grant it gets (root's README). Root refuses one
   without a runtime policy or a tcp `allowed_listen`.
-- **Reaching it:** `ssh -L 7900:127.0.0.1:7900 server2`, then
-  `printf 'status\n' | nc -q 1 127.0.0.1 7900`. The port is loopback only and
-  fenced to root, admin and the host user (nftables, below).
+- **Reaching it** (0298): root's one listener, 7900, is TLS only, and every
+  connection signs a challenge with a key in `keys/allowlist` and gets only
+  that key's rights (root's README). From the desktop:
+
+  ```sh
+  client=$(nix build --no-link --print-out-paths .#root-client)/bin/root
+  pin=$(ssh root@server2 cat /var/lib/host/tls/cert.pem | $client fingerprint /dev/stdin)
+  $client --host server2 --connect 45.56.119.74:7900 --pin $pin \
+    --key ~/.config/root/desktop.key --as desktop status
+  ```
+
+  The pin comes over ssh, which vouches for it; check it once and keep it.
+- **The keys** (`keys/allowlist`, changed only by a reviewed PR; a change
+  restarts host-theater): `desktop`, on colin's desktop (`~/.config/root/`,
+  0600), with read, start and stop but not admin, since every agent there
+  already has root by ssh (tova). colin's admin key comes from off the
+  desktop, by his own PR.
+- **The certificate** is made on first boot by `host-tls`, as the host user,
+  into /var/lib/host/tls (the key 0600, never copied out). To rotate it,
+  delete both files and restart host-tls and host-theater; the pin changes.
+- **The port:** 7900 is open in the firewall for this. On the machine, the
+  nftables fence on lo still lets only root, admin and the host user reach it,
+  through its own addresses too (the VM test checks that).
 
 ## Running a Wisp package on plain Theater (beck, 12-05)
 
@@ -92,8 +112,10 @@ we want to start before that lands.
   input pinned in `flake.lock` (rev and narHash); the root actor's wasm is
   built by nix in colinrozzi/root (the `root` input) and installed root-owned with its
   manifest. Services' manifests live in /etc/host/manifests (root's).
-  **The control port** 127.0.0.1:7900 is fenced in nftables: only root, admin
-  and the host user can connect, since start and stop are code execution.
+  **Root's port** 7900 is TLS with a key challenge (0298), open in the
+  firewall; on the machine itself an nftables fence on lo still lets only
+  root, admin and the host user connect. `host-tls` makes its certificate on
+  first boot.
 - `hosts/server2/`: the Linode (GRUB from the disk, serial console ttyS0 at
   19200, eth0 by DHCP) and its disk (`disko.nix`: GPT on /dev/sda, a BIOS boot
   partition, 1 GiB swap, ext4).
@@ -105,7 +127,12 @@ beside a client VM. It checks:
 - the journal cap
 - the control port's fence: root, admin and host get through; other users are
   refused, and with the reject rule removed the test fails there
-- the unit, its hardening, and the root actor answering `status` in full
+- the unit, its hardening, and the TLS key the host user's, 0600
+- the way in, from the client over the network with root's client and test
+  keys: a read key gets `status` in full and is refused `start`; an operate key
+  is refused `list`; an unknown key gets `err denied`; a wrong pin and plain
+  TCP get nothing; the log names the key and the refusal
+- the lo fence holds through the server's own IPv4 and IPv6 addresses too
 
 CI (`.github/workflows/vm-test.yml`) runs it on every PR.
 

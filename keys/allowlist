@@ -1,0 +1,8 @@
+# root's allowlist (0298; colinrozzi/root README): NAME PUBKEY RIGHT..., one key per line. It
+# changes only by a reviewed PR, and root reads it at start (a change restarts host-theater).
+#
+# desktop: ~/.config/root/desktop.key on colin's desktop (0600, in a 0700 dir), so every agent
+# there can use it, as every agent there already has root on server2 by ssh (tova 1a38e470). Its
+# start and stop reach only the reviewed manifests in /etc/host/manifests. No admin: that comes
+# only from colin's own key, off the desktop, by his PR.
+desktop 00ffc22e51c974d61676ce3db62c628b84c525ef388c2d7f6bd0cf3d3a21bdb9 read start:* stop:*
