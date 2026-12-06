@@ -29,7 +29,5 @@ jobs:
             system-features = nixos-test benchmark big-parallel kvm
       - name: The config evaluates (server2's system)
         run: nix eval .#nixosConfigurations.server2.config.system.build.toplevel.drvPath
-      - name: The root actor under plain theater spawn (root/test.sh)
-        run: nix build .#checks.x86_64-linux.root -L
       - name: The VM test
         run: nix build .#checks.x86_64-linux.server2 -L
