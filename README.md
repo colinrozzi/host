@@ -37,3 +37,19 @@ The design is doc/one-daemon in the field. First machine: server2.
 
 First by ssh tunnel only (`ssh -L` to the root's loopback control port);
 later through a signed door.
+
+## Running a Wisp package on plain Theater (beck, 12-05)
+
+Not yet: `theater spawn viewer.toml` fails at instantiation (`unknown import:
+wisp-source::resolve-path`). The Wisp interpreter imports 20 interface modules;
+plain Theater registers 14. Missing: wisp-source (require/include; unused by a
+bundle), wisp-crypto (sign/verify/keys; the field node needs it), wisp-chain,
+wisp-events, wisp-sessions (REPL-session features), and the assembler (a
+Theater crate the daemon registers but `theater spawn` doesn't).
+
+Proposed: crypto becomes a real Theater handler (any actor, any language, can
+sign and verify; the root needs verify), and package builds drop the
+session-only imports (source, chain, events, sessions), which a bundled
+service never calls. Then a package runs on plain `theater spawn`. A
+`theater-wisp` binary (theater spawn plus the six handlers) is the stopgap if
+we want to start before that lands.
