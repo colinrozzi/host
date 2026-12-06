@@ -31,6 +31,17 @@
           cp target/wasm32-unknown-unknown/release/*.wasm $out/root.wasm
         '';
       };
+      # root/test.sh's child (root/test-child): stays up, ends at once, or ends a second later
+      rootTestChild = craneLib.buildPackage {
+        src = craneLib.cleanCargoSource ./root/test-child;
+        strictDeps = true;
+        doCheck = false;
+        CARGO_BUILD_TARGET = "wasm32-unknown-unknown";
+        installPhaseCommand = ''
+          mkdir -p $out
+          cp target/wasm32-unknown-unknown/release/*.wasm $out/child.wasm
+        '';
+      };
       hostModule = {
         host.theater = theaterPkg;
         host.rootWasm = if hasRoot then "${rootActor}/root.wasm" else null;
@@ -51,9 +62,19 @@
 
       packages.${system} = { theater = theaterPkg; } // nixpkgs.lib.optionalAttrs hasRoot { root = rootActor; };
 
-      checks.${system}.server2 = import ./tests/server2.nix {
-        inherit pkgs hasRoot;
-        modules = [ ./modules/base.nix ./modules/host.nix hostModule ];
+      checks.${system} = {
+        server2 = import ./tests/server2.nix {
+          inherit pkgs hasRoot;
+          modules = [ ./modules/base.nix ./modules/host.nix hostModule ];
+        };
+      } // nixpkgs.lib.optionalAttrs hasRoot {
+        # the root actor under plain `theater spawn` (the pinned theater), driven over its control
+        # port: status, start, list, stop, deaths, refusals (0294); no VM, so it's quick
+        root = pkgs.runCommand "root-test" { nativeBuildInputs = with pkgs; [ bash coreutils gnused gnugrep ]; } ''
+          export HOME=$TMPDIR
+          bash ${./root}/test.sh ${theaterPkg}/bin/theater ${rootActor}/root.wasm ${rootTestChild}/child.wasm 7900
+          touch $out
+        '';
       };
     };
 }

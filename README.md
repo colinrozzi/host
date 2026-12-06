@@ -38,6 +38,43 @@ The design is doc/one-daemon in the field. First machine: server2.
 First by ssh tunnel only (`ssh -L` to the root's loopback control port);
 later through a signed door.
 
+## The root actor, v0 (root/, 0294)
+
+A Rust actor (packr-guest) on plain `theater spawn`. Its control port,
+127.0.0.1:7900, takes one command per line:
+
+```
+status        ok uptime_s=.. load=1m,5m,15m mem_total_kb=.. mem_available_kb=.. disk_total_kb=.. disk_used_kb=.. disk_avail_kb=..
+list          ok <n>, then n lines: <id> <name> <manifest> <state>   (running, stopped or died)
+start NAME    ok <id>   runs /etc/host/manifests/NAME.toml; NAME is [a-z0-9-]{1,32}
+stop NAME     ok        stops the running child NAME
+```
+
+Anything that fails answers `err <why>`. For example, through a tunnel:
+`ssh -L 7900:127.0.0.1:7900 server2`, then `printf 'status\n' | nc -q 1 127.0.0.1 7900`.
+
+- **Who may ask:** no signing in v0. The host fences the port to root, admin
+  and the host user (nftables, above), and the root logs every start and stop
+  with the connection it came from.
+- **What it may run:** a start names a child by NAME only, resolved in
+  /etc/host/manifests, which is root's and read-only to the theater user, so a
+  request can never name a path.
+- **Its grants** (root/manifest.toml): the runtime `children` capability
+  (spawn, and stop or inspect only what it spawned), the filesystem read-only
+  at /proc, `df` as its one program (/proc has no statvfs), a listen on 7900
+  only, and lifecycle monitors for its children. A child's grants narrow from
+  these, so a service that needs more (a port, a data directory) needs root's
+  manifest to hold it first.
+- **What it keeps:** the children in memory. After a restart the list is empty
+  and children it started earlier run on out of its reach, until they end or
+  the process restarts (theater's `children` grant, 0284). The unit restarting
+  the whole process restarts everything, so on server2 that's the same thing.
+- **Tests:** `nix build .#checks.x86_64-linux.root` runs root/test.sh against
+  the pinned theater (status; a child that starts, lists and stops; one that
+  ends at once and one that ends a second later, both listed as died; bad
+  names and missing manifests refused; starts and stops logged). The VM test
+  checks that the root answers status under the hardened unit.
+
 ## Running a Wisp package on plain Theater (beck, 12-05)
 
 Not yet: `theater spawn viewer.toml` fails at instantiation (`unknown import:
