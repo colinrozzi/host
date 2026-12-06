@@ -60,11 +60,43 @@ Anything that fails answers `err <why>`. For example, through a tunnel:
   /etc/host/manifests, which is root's and read-only to the theater user, so a
   request can never name a path.
 - **Its grants** (root/manifest.toml): the runtime `children` capability
-  (spawn, and stop or inspect only what it spawned), the filesystem read-only
-  at /proc, `df` as its one program (/proc has no statvfs), a listen on 7900
-  only, and lifecycle monitors for its children. A child's grants narrow from
-  these, so a service that needs more (a port, a data directory) needs root's
-  manifest to hold it first.
+  (spawn, and stop or inspect only what it spawned); the filesystem read-only,
+  and only /proc, /etc/host/manifests and /nix/store (on NixOS an /etc file is
+  a symlink into the store); `df` as its one program (/proc has no statvfs); a
+  listen on 7900 only, and no outgoing tcp; lifecycle monitors for its
+  children.
+- **A child manifest states every grant** (lux). Theater narrows a child from
+  its spawner's set, and a block the child leaves out keeps root's: it could
+  run `df`, read root's paths, and listen on 7900. So each manifest in
+  /etc/host/manifests says what it gets of each, empty where it needs none:
+
+  ```toml
+  [[handler]]
+  type = "tcp"
+  allowed_listen = []     # or the ports it serves, within root's
+  allowed_connect = []
+
+  [[handler]]
+  type = "process"
+  allowed_programs = []
+
+  [permission_policy.file_system]
+  type = "disallow"       # or a restrict within root's paths
+
+  [permission_policy.runtime]
+  type = "disallow"
+  ```
+
+  The root refuses to start a manifest without a runtime policy, or without a
+  tcp handler that names its `allowed_listen`, as insurance against an
+  omission. It checks the text and then spawns that text, not a re-read.
+- **Root holds the union of its children's grants** (lux; to revisit). A child
+  can never exceed its spawner (Theater's subset rule), so with root holding
+  only what v0 needs, no service under it can dial out or serve a port. When
+  real services arrive (a front on :443, say), root's manifest must hold each
+  of their grants first, and root becomes the widest power on the machine. One
+  shape to consider then: root grants per-child ports and paths from a
+  reviewed list, rather than holding everything up front.
 - **What it keeps:** the children in memory. After a restart the list is empty
   and children it started earlier run on out of its reach, until they end or
   the process restarts (theater's `children` grant, 0284). The unit restarting
@@ -72,7 +104,8 @@ Anything that fails answers `err <why>`. For example, through a tunnel:
 - **Tests:** `nix build .#checks.x86_64-linux.root` runs root/test.sh against
   the pinned theater (status; a child that starts, lists and stops; one that
   ends at once and one that ends a second later, both listed as died; bad
-  names and missing manifests refused; starts and stops logged). The VM test
+  names, missing manifests, and manifests without a tcp or runtime block
+  refused; starts and stops logged). The VM test
   checks that the root answers status under the hardened unit.
 
 ## Running a Wisp package on plain Theater (beck, 12-05)
