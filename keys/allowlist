@@ -6,3 +6,7 @@
 # start and stop reach only the reviewed manifests in /etc/host/manifests. No admin: that comes
 # only from colin's own key, off the desktop, by his PR.
 desktop 00ffc22e51c974d61676ce3db62c628b84c525ef388c2d7f6bd0cf3d3a21bdb9 read start:* stop:*
+#
+# server3-status: made in server3's daemon (run b3c5d6cd, colin-approved), held there for the hosts
+# page (/personal/hosts, 0299). Read only: status and list.
+server3-status 36a3561ba8a2842c957ef87133f5035423f560eca2efb3ed6227dad4a9489d49 read
