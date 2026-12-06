@@ -1,0 +1,33 @@
+name: vm-test
+
+# The NixOS VM test (tests/server2.nix): server2's config booted in QEMU on the runner's KVM, with a
+# client VM, checking ssh, the firewall, the journal cap, the control port's fence and (once root/
+# exists) the root actor. Public repo, so free runners; actions pinned by sha (tags can move).
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  vm-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: KVM for the test VMs
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+        with:
+          extra_nix_config: |
+            system-features = nixos-test benchmark big-parallel kvm
+      - name: The config evaluates (server2's system)
+        run: nix eval .#nixosConfigurations.server2.config.system.build.toplevel.drvPath
+      - name: The VM test
+        run: nix build .#checks.x86_64-linux.server2 -L
