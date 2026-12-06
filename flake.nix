@@ -9,7 +9,7 @@
     theater.url = "github:colinrozzi/theater/fe5e854eb502ec7434bda104e8d6e4db715b036b";
     # the root actor (colinrozzi/root, 0297): pinned in flake.lock, with its own lock, so the wasm is
     # the one that repo builds and releases (nix build github:colinrozzi/root/<rev>#root-wasm)
-    root.url = "github:colinrozzi/root/c4524c4630c3";
+    root.url = "github:colinrozzi/root/f1ee214";
   };
 
   outputs = { self, nixpkgs, disko, theater, root, ... }:
