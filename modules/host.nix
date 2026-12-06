@@ -61,7 +61,10 @@ in
           Group = "host";
           StateDirectory = "host";
           WorkingDirectory = "/var/lib/host";
-          Environment = [ "HOME=/var/lib/host" ];
+          # theater's own state (THEATER_HOME, theater-store) under its state dir. It writes no log
+          # files: the CLI logs to stdout only (theater-cli main.rs), so to the journal, which
+          # base.nix caps
+          Environment = [ "HOME=/var/lib/host" "THEATER_HOME=/var/lib/host/theater" ];
           # hardening (lux): it writes only its state dir. Not MemoryDenyWriteExecute: wasmtime
           # compiles to executable memory.
           NoNewPrivileges = true;
