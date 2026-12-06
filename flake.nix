@@ -6,7 +6,7 @@
     disko = { url = "github:nix-community/disko"; inputs.nixpkgs.follows = "nixpkgs"; };
     # theater at a main rev; flake.lock pins its rev and narHash, so the binary is the one this
     # source builds. It keeps its own nixpkgs, as its CI builds it.
-    theater.url = "github:colinrozzi/theater/fe5e854eb502ec7434bda104e8d6e4db715b036b";
+    theater.url = "github:colinrozzi/theater/c5a2790fb40b4af6aad32ef456461b99140d725d";
     # the root actor (colinrozzi/root, 0297), at release v0.2.1: pinned in flake.lock (rev and narHash),
     # with its own lock, so the wasm is
     # the one that repo builds and releases (nix build github:colinrozzi/root/<rev>#root-wasm)
