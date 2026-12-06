@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# deploy — update a host (server2) from a reviewed commit (0296; colin 12-06: colin and every agent
+# may update server2). From the desktop, in this repo:
+#
+#   bin/deploy [--as NAME] [HOST]              switch HOST to origin/main's configuration
+#   bin/deploy [--as NAME] --rollback [HOST]   switch HOST back to its previous generation
+#
+# A deploy refuses, changing nothing, unless the working tree is clean and HEAD is origin/main
+# (fetched first): what goes on the machine is what was reviewed and merged, never a local edit.
+# It runs nixos-rebuild switch --flake .#HOST --target-host root@HOST (built here, copied over ssh),
+# then prints the generation before and after, whether host-theater restarted, and the root actor's
+# answer to status (through ssh: its control port is loopback-only and fenced). A rollback needs no
+# clean tree: it goes back to what ran before, whatever this checkout holds.
+#
+# With --as NAME it posts the deploy in the field's host conversation (who, commit, generation,
+# status) through experiment's lib/chat (HOST_CHAT); without it, it prints the line to post.
+#   HOST: default server2; it is the nixosConfiguration's name and the ssh host (root@HOST)
+set -euo pipefail
+cd "$(dirname "$0")/.."
+as=""; rollback=0; host=""
+while [ $# -gt 0 ]; do
+  case $1 in
+    --as) as=${2:?--as NAME}; shift ;;
+    --rollback) rollback=1 ;;
+    -h|--help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -*) echo "deploy: unknown option $1"; exit 2 ;;
+    *) host=$1 ;;
+  esac
+  shift
+done
+host=${host:-server2}
+[[ $host =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo "deploy: bad host name: $host"; exit 2; }
+nix eval --raw ".#nixosConfigurations.$host.config.networking.hostName" >/dev/null 2>&1 \
+  || { echo "deploy: this flake has no nixosConfigurations.$host"; exit 2; }
+ssh=(ssh -o BatchMode=yes -o ConnectTimeout=15 "root@$host")
+on() { "${ssh[@]}" "$@"; }
+gen() { on 'readlink /nix/var/nix/profiles/system'; }
+inv() { on 'systemctl show host-theater -p InvocationID --value'; }
+status() { on 'exec 3<>/dev/tcp/127.0.0.1/7900 && printf "status\n" >&3 && timeout 5 head -1 <&3' 2>&1 || true; }
+
+if [ $rollback = 0 ]; then
+  [ -z "$(git status --porcelain)" ] || { echo "deploy: the working tree isn't clean; deploy only what's merged"; git status --short; exit 1; }
+  git fetch -q origin
+  head=$(git rev-parse HEAD); main=$(git rev-parse origin/main)
+  [ "$head" = "$main" ] || { echo "deploy: HEAD is ${head:0:12}, not origin/main ${main:0:12}; check out origin/main (git switch --detach origin/main)"; exit 1; }
+  what="commit ${head:0:12}"
+else
+  head=$(git rev-parse HEAD); what="rollback"
+fi
+
+g0=$(gen); i0=$(inv)
+echo "deploy: $host, $what; before: $g0"
+if [ $rollback = 0 ]; then
+  nixos-rebuild switch --flake ".#$host" --target-host "root@$host"
+else
+  nixos-rebuild switch --rollback --target-host "root@$host"
+fi
+g1=$(gen); i1=$(inv)
+[ "$i0" = "$i1" ] && restarted="host-theater not restarted" || restarted="host-theater restarted"
+st=$(status)
+echo "deploy: $host now $g1 (was $g0); $restarted"
+echo "deploy: status: $st"
+case $st in ok\ *) ok=1 ;; *) ok=0; echo "deploy: the root actor didn't answer status: look (ssh root@$host journalctl -u host-theater), or roll back (bin/deploy --rollback $host)" ;; esac
+
+line="deploy $host: $what, $g0 -> $g1, $restarted; status ${st:0:80}"
+chat=${HOST_CHAT:-$HOME/work/experiment/lib/chat}
+if [ -n "$as" ] && [ -x "$chat" ]; then
+  "$chat" "$as" say host "$as: $line" >/dev/null && echo "deploy: posted in the host conversation"
+else
+  echo "deploy: post this in the host conversation (or pass --as NAME): $as${as:+: }$line"
+fi
+[ $ok = 1 ]

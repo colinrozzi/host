@@ -182,3 +182,33 @@ It partitions /dev/sda with disko, installs, and reboots into NixOS. Afterwards,
 the host key changes: remove server2's old line from `~/.ssh/known_hosts`. Then
 `ssh root@45.56.119.74 systemctl status host-theater`. Later changes are
 `nixos-rebuild switch --flake .#server2 --target-host root@45.56.119.74`.
+
+## Updating server2 (0296)
+
+colin and every agent may update server2 (colin 12-06), from a reviewed and
+merged commit only:
+
+```sh
+git fetch origin && git switch --detach origin/main
+bin/deploy --as NAME server2
+```
+
+`bin/deploy` refuses unless the working tree is clean and HEAD is
+`origin/main`. It runs `nixos-rebuild switch --flake .#server2 --target-host
+root@server2`, building here and copying over ssh. It then prints:
+- the generation before and after
+- whether `host-theater` restarted (a new root actor) or not
+- the root actor's answer to `status`
+
+With `--as NAME` it posts that line in the field's host conversation. Without
+it, it prints the line for you to post.
+
+**Rolling back:** `bin/deploy --as NAME --rollback server2` switches to the
+previous generation, whatever this checkout holds. Then fix forward with a PR.
+
+**Moving theater forward:**
+1. `nix flake update theater` (or set `theater.url` to a rev). This moves
+   flake.lock's rev and narHash.
+2. `nix build .#checks.x86_64-linux.root .#checks.x86_64-linux.server2`: the
+   root actor and the VM test on the new theater.
+3. A PR with the lock change (lux reviews). Once it's merged, `bin/deploy`.
