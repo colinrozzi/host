@@ -71,6 +71,7 @@ pkgs.testers.runNixOSTest {
             for want in ("User=host", "NoNewPrivileges=yes", "ProtectSystem=strict", "ProtectHome=yes", "PrivateTmp=yes"):
                 assert want in props, props
             out = server.succeed("printf 'status\\n' | nc -q 2 -w 5 127.0.0.1 7900")
-            assert out.strip(), "the root answered nothing to status"
+            # all of it, disk too: df runs under the hardened unit (0294's protocol, root/src/lib.rs)
+            assert out.startswith("ok uptime_s=") and "disk_total_kb=" in out, out
   '';
 }

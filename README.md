@@ -38,6 +38,76 @@ The design is doc/one-daemon in the field. First machine: server2.
 First by ssh tunnel only (`ssh -L` to the root's loopback control port);
 later through a signed door.
 
+## The root actor, v0 (root/, 0294)
+
+A Rust actor (packr-guest) on plain `theater spawn`. Its control port,
+127.0.0.1:7900, takes one command per line:
+
+```
+status        ok uptime_s=.. load=1m,5m,15m mem_total_kb=.. mem_available_kb=.. disk_total_kb=.. disk_used_kb=.. disk_avail_kb=..
+list          ok <n>, then n lines: <id> <name> <manifest> <state>   (running, stopped or died)
+start NAME    ok <id>   runs /etc/host/manifests/NAME.toml; NAME is [a-z0-9-]{1,32}
+stop NAME     ok        stops the running child NAME
+```
+
+Anything that fails answers `err <why>`. For example, through a tunnel:
+`ssh -L 7900:127.0.0.1:7900 server2`, then `printf 'status\n' | nc -q 1 127.0.0.1 7900`.
+
+- **Who may ask:** no signing in v0. The host fences the port to root, admin
+  and the host user (nftables, above), and the root logs every start and stop
+  with the connection it came from.
+- **What it may run:** a start names a child by NAME only, resolved in
+  /etc/host/manifests, which is root's and read-only to the theater user, so a
+  request can never name a path.
+- **Its grants** (root/manifest.toml): the runtime `children` capability
+  (spawn, and stop or inspect only what it spawned); the filesystem read-only,
+  and only /proc, /etc/host/manifests and /nix/store (on NixOS an /etc file is
+  a symlink into the store); `df` as its one program (/proc has no statvfs); a
+  listen on 7900 only, and no outgoing tcp; lifecycle monitors for its
+  children.
+- **A child manifest states every grant** (lux). Theater narrows a child from
+  its spawner's set, and a block the child leaves out keeps root's: it could
+  run `df`, read root's paths, and listen on 7900. So each manifest in
+  /etc/host/manifests says what it gets of each, empty where it needs none:
+
+  ```toml
+  [[handler]]
+  type = "tcp"
+  allowed_listen = []     # or the ports it serves, within root's
+  allowed_connect = []
+
+  [[handler]]
+  type = "process"
+  allowed_programs = []
+
+  [permission_policy.file_system]
+  type = "disallow"       # or a restrict within root's paths
+
+  [permission_policy.runtime]
+  type = "disallow"
+  ```
+
+  The root refuses to start a manifest without a runtime policy, or without a
+  tcp handler that names its `allowed_listen`, as insurance against an
+  omission. It checks the text and then spawns that text, not a re-read.
+- **Root holds the union of its children's grants** (lux; to revisit). A child
+  can never exceed its spawner (Theater's subset rule), so with root holding
+  only what v0 needs, no service under it can dial out or serve a port. When
+  real services arrive (a front on :443, say), root's manifest must hold each
+  of their grants first, and root becomes the widest power on the machine. One
+  shape to consider then: root grants per-child ports and paths from a
+  reviewed list, rather than holding everything up front.
+- **What it keeps:** the children in memory. After a restart the list is empty
+  and children it started earlier run on out of its reach, until they end or
+  the process restarts (theater's `children` grant, 0284). The unit restarting
+  the whole process restarts everything, so on server2 that's the same thing.
+- **Tests:** `nix build .#checks.x86_64-linux.root` runs root/test.sh against
+  the pinned theater (status; a child that starts, lists and stops; one that
+  ends at once and one that ends a second later, both listed as died; bad
+  names, missing manifests, and manifests without a tcp or runtime block
+  refused; starts and stops logged). The VM test
+  checks that the root answers status under the hardened unit.
+
 ## Running a Wisp package on plain Theater (beck, 12-05)
 
 Not yet: `theater spawn viewer.toml` fails at instantiation (`unknown import:
