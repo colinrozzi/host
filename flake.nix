@@ -25,8 +25,10 @@
       # downloaded by its published sha256 (the release workflow builds them reproducibly; anyone can
       # check with nix build github:colinrozzi/field/<tag>#packages)
       fieldRelease = tag: "https://github.com/colinrozzi/field/releases/download/${tag}";
-      fieldNode = pkgs.fetchurl { url = "${fieldRelease "v0.1.23"}/field-node.wasm";
-        sha256 = "51d01318542ed17aeee2608ad8c472ac39e88922999d011a72de9220c02b6df3"; };
+      # v0.1.31: seen events scoped field/seen/<store>, not a path (#106); a forwarder pumps
+      # bounded pages and recovers a pump cut short (0313)
+      fieldNode = pkgs.fetchurl { url = "${fieldRelease "v0.1.31"}/field-node.wasm";
+        sha256 = "0a36df45a07ab73f56d4ff4a02a77bd3c656562bd42e4be0787fffd66a464a35"; };
       # v0.1.30: resubscribes after a stream closes or is silent 35 s (#105, #107), logs each direction's state,
       # and the peer fixes of v0.1.25-0.1.26 (transport never final, bounded retries and blobs)
       fieldPeer = pkgs.fetchurl { url = "${fieldRelease "v0.1.30"}/field-peer.wasm";
