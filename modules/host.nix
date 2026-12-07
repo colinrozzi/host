@@ -15,6 +15,10 @@
 { config, lib, pkgs, ... }:
 let
   cfg = config.host;
+  # each service's read-only files (host.services.NAME.readOnly), installed as root ("+") before
+  # theater starts: root-owned, 0644
+  readOnlyInstalls = lib.concatLists (lib.mapAttrsToList (svc: v: lib.mapAttrsToList (f: src:
+    "+${pkgs.coreutils}/bin/install -D -m 0644 -o root -g root ${src} /var/lib/host/${svc}/${f}") v.readOnly) cfg.services);
 in
 {
   options.host = {
@@ -26,6 +30,12 @@ in
     rootAllowlist = lib.mkOption { type = lib.types.nullOr lib.types.path; default = null;
       description = "root's allowlist: NAME PUBKEY RIGHT... per line (colinrozzi/root README)"; };
     controlPort = lib.mkOption { type = lib.types.port; default = 7900; };
+    # A CA certificate for this name (0308, option A): issued by HTTP-01 on port 80 (lego's own
+    # listener, only while it issues or renews), copied to /var/lib/host/tls for root and every
+    # service root serves TLS with (theater requires a child's server_tls to be its spawner's),
+    # then host-theater restarts. null: root's self-signed certificate, as before.
+    acmeDomain = lib.mkOption { type = lib.types.nullOr lib.types.str; default = null; };
+    acmeEmail = lib.mkOption { type = lib.types.nullOr lib.types.str; default = null; };
     # services root starts by name (0307): NAME -> { package = the wasm; manifest = its manifest,
     # package = "@PACKAGE@" }. Each wasm goes to /etc/host/packages/NAME.wasm and its manifest, with
     # that path filled in, to /etc/host/manifests/NAME.toml (root resolves a name there only); both
@@ -34,6 +44,9 @@ in
       type = lib.types.attrsOf (lib.types.submodule { options = {
         package = lib.mkOption { type = lib.types.path; };
         manifest = lib.mkOption { type = lib.types.path; };
+        # NAME -> a file the host installs at /var/lib/host/<service>/NAME before theater starts,
+        # root-owned and 0644: the service reads it and can't change it (its restrict, and the OS)
+        readOnly = lib.mkOption { type = lib.types.attrsOf lib.types.path; default = { }; };
       }; });
       default = { };
     };
@@ -90,6 +103,14 @@ in
         };
         script = ''
           d=/var/lib/host/tls
+'' + lib.optionalString (cfg.acmeDomain != null) ''
+          # the CA certificate once acme has one (a renewal is copied by acme's postRun, below)
+          a=/var/lib/acme/${cfg.acmeDomain}
+          if [ -s $a/fullchain.pem ] && [ -s $a/key.pem ]; then
+            mkdir -p $d; cat $a/key.pem > $d/key.pem.new; cat $a/fullchain.pem > $d/cert.pem.new
+            mv $d/key.pem.new $d/key.pem; mv $d/cert.pem.new $d/cert.pem
+          fi
+'' + ''
           if [ ! -s $d/key.pem ] || [ ! -s $d/cert.pem ]; then
             mkdir -p $d
             openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 36500 \
@@ -112,6 +133,8 @@ in
           # host holds for actors that sign through it, never in any actor's filesystem path (lux).
           # theater refuses it unless it is a real directory, mode 700, owned by the host user.
           ExecStart = "${cfg.theater}/bin/theater spawn --key-dir /var/lib/host/keys /etc/host/root/manifest.toml";
+          # each service's read-only files (host.services.NAME.readOnly), installed as root ("+")
+          ExecStartPre = lib.mkIf (readOnlyInstalls != [ ]) readOnlyInstalls;
           Restart = "always";
           RestartSec = 2;
           User = "host";
@@ -152,6 +175,24 @@ in
           LogRateLimitBurst = 10000;
         };
       };
+    })
+    (lib.mkIf (cfg.acmeDomain != null) {
+      assertions = [{ assertion = cfg.acmeEmail != null; message = "host.acmeEmail: the ACME account's address"; }];
+      security.acme.acceptTerms = true;
+      security.acme.certs.${cfg.acmeDomain} = {
+        email = cfg.acmeEmail;
+        # HTTP-01 by lego's own listener: port 80 answers only while it issues or renews (tova,
+        # lux: no DNS token, which could take over the zone)
+        listenHTTP = ":80";
+        # a renewal reaches root and the services it serves TLS with: copied, then a restart
+        postRun = ''
+          install -D -m 0600 -o host -g host key.pem /var/lib/host/tls/key.pem
+          install -D -m 0644 -o host -g host fullchain.pem /var/lib/host/tls/cert.pem
+          systemctl try-restart host-theater.service
+        '';
+      };
+      # opened for ACME only; nothing else listens on 80 (colin approves this with the domain)
+      networking.firewall.allowedTCPPorts = [ 80 ];
     })
   ];
 }
