@@ -65,6 +65,25 @@
         "type": "github"
       }
     },
+    "field": {
+      "inputs": {
+        "nixpkgs": "nixpkgs"
+      },
+      "locked": {
+        "lastModified": 1796621248,
+        "narHash": "sha256-p2F6uDDDUkvmyrDGwRnWAdX0dZFNMW1ZR0ttYzWIDho=",
+        "owner": "colinrozzi",
+        "repo": "field",
+        "rev": "602ff9defe64438042c404f81bf1627824c83bdd",
+        "type": "github"
+      },
+      "original": {
+        "owner": "colinrozzi",
+        "repo": "field",
+        "rev": "602ff9defe64438042c404f81bf1627824c83bdd",
+        "type": "github"
+      }
+    },
     "flake-utils": {
       "inputs": {
         "systems": "systems"
@@ -135,16 +154,16 @@
     },
     "nixpkgs_3": {
       "locked": {
-        "lastModified": 1773840656,
-        "narHash": "sha256-9tpvMGFteZnd3gRQZFlRCohVpqooygFuy9yjuyRL2C0=",
+        "lastModified": 1796087880,
+        "narHash": "sha256-P2MPChVGraSc3Lt8RCUpTwu07reSinLxqmVV/rzq2io=",
         "owner": "NixOS",
         "repo": "nixpkgs",
-        "rev": "9cf7092bdd603554bd8b63c216e8943cf9b12512",
+        "rev": "c555305170f8bdcc9d420912c04cdf3d6d61d08c",
         "type": "github"
       },
       "original": {
         "owner": "NixOS",
-        "ref": "nixpkgs-unstable",
+        "ref": "nixos-unstable",
         "repo": "nixpkgs",
         "type": "github"
       }
@@ -165,10 +184,27 @@
         "type": "github"
       }
     },
+    "nixpkgs_5": {
+      "locked": {
+        "lastModified": 1773840656,
+        "narHash": "sha256-9tpvMGFteZnd3gRQZFlRCohVpqooygFuy9yjuyRL2C0=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "9cf7092bdd603554bd8b63c216e8943cf9b12512",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixpkgs-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
     "root": {
       "inputs": {
         "disko": "disko",
-        "nixpkgs": "nixpkgs",
+        "field": "field",
+        "nixpkgs": "nixpkgs_2",
         "root": "root_2",
         "theater": "theater_2"
       }
@@ -176,22 +212,22 @@
     "root_2": {
       "inputs": {
         "crane": "crane",
-        "nixpkgs": "nixpkgs_2",
+        "nixpkgs": "nixpkgs_3",
         "rust-overlay": "rust-overlay",
         "theater": "theater"
       },
       "locked": {
-        "lastModified": 1796609710,
-        "narHash": "sha256-BEeY0Rw9fcgE7gns8J6hCoAcER3xRDDu1/o3WIaqMYI=",
+        "lastModified": 1796621257,
+        "narHash": "sha256-Rl+G/rDvp/ztafYGvTeIb/ADT5U/WvEjPte+blwF1T0=",
         "owner": "colinrozzi",
         "repo": "root",
-        "rev": "dd2d62194112f5d722c0ea5e432c91168cf3712e",
+        "rev": "0a9198733294f65e6e9b84b5e6b1f1a27faf0159",
         "type": "github"
       },
       "original": {
         "owner": "colinrozzi",
-        "ref": "v0.3.0",
         "repo": "root",
+        "rev": "0a9198733294f65e6e9b84b5e6b1f1a27faf0159",
         "type": "github"
       }
     },
@@ -293,7 +329,7 @@
       "inputs": {
         "crane": "crane_2",
         "flake-utils": "flake-utils",
-        "nixpkgs": "nixpkgs_3",
+        "nixpkgs": "nixpkgs_4",
         "rust-overlay": "rust-overlay_2"
       },
       "locked": {
@@ -315,7 +351,7 @@
       "inputs": {
         "crane": "crane_3",
         "flake-utils": "flake-utils_2",
-        "nixpkgs": "nixpkgs_4",
+        "nixpkgs": "nixpkgs_5",
         "rust-overlay": "rust-overlay_3"
       },
       "locked": {
