@@ -27,10 +27,10 @@
       fieldRelease = tag: "https://github.com/colinrozzi/field/releases/download/${tag}";
       fieldNode = pkgs.fetchurl { url = "${fieldRelease "v0.1.23"}/field-node.wasm";
         sha256 = "51d01318542ed17aeee2608ad8c472ac39e88922999d011a72de9220c02b6df3"; };
-      # v0.1.29: resubscribes after a silent or closed stream (#105), logs each direction's state,
+      # v0.1.30: resubscribes after a stream closes or is silent 35 s (#105, #107), logs each direction's state,
       # and the peer fixes of v0.1.25-0.1.26 (transport never final, bounded retries and blobs)
-      fieldPeer = pkgs.fetchurl { url = "${fieldRelease "v0.1.29"}/field-peer.wasm";
-        sha256 = "4667322597464db6a822501a3e646b95c77597e6a84a2b2df694b328c987ee03"; };
+      fieldPeer = pkgs.fetchurl { url = "${fieldRelease "v0.1.30"}/field-peer.wasm";
+        sha256 = "11974a727df41a7addaa86d6b435412c4dc895b7826384f38f1a8a3ec5c4c5df"; };
       hostModule = {
         host.theater = theaterPkg;
         host.rootWasm = "${rootWasm}/root.wasm";
