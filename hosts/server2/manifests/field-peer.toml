@@ -7,7 +7,7 @@
 name = "field-peer"
 version = "0.1.0"
 package = "@PACKAGE@"
-initial_state = "start field/peer-package.wisp\narg in server3\narg out server3-push\narg remote tls:new.colinrozzi.com:new.colinrozzi.com:7443:server2-peer\narg local 127.0.0.1:7800"
+initial_state = "start field/peer-package.wisp\narg in server3\narg out server3-push\narg remote tls:new.colinrozzi.com:new.colinrozzi.com:7443:server2-peer\narg local 127.0.0.1:7800\narg dir var/lib/host/field-peer"
 
 [[handler]]
 type = "self"
@@ -17,7 +17,7 @@ type = "timer"
 
 [[handler]]
 type = "filesystem"
-path = "/var/lib/host/field-peer"
+path = "/"
 
 [[handler]]
 type = "message-server"
@@ -39,6 +39,18 @@ keys = ["server2-peer"]
 type = "process"
 allowed_programs = []
 max_processes = 0
+
+# theater matches a policy's paths against the actor's own root and narrows a child's by path text
+# against its spawner's (ticket 0287), so this actor is rooted at "/", as root is, with root's own
+# path text for its one directory (field #95, lux)
+[permission_policy.file_system]
+type = "restrict"
+[permission_policy.file_system.config]
+read = true
+write = true
+execute = false
+allowed_paths = ["/var/lib/host/field-peer"]
+write_paths = ["/var/lib/host/field-peer"]
 
 [permission_policy.runtime]
 type = "disallow"

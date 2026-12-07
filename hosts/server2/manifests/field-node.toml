@@ -8,7 +8,7 @@
 name = "field-node"
 version = "0.1.0"
 package = "@PACKAGE@"
-initial_state = "start field/node.wisp\narg store server2-node\narg listen 127.0.0.1:7800\narg package @PACKAGE@\narg src field"
+initial_state = "start field/node.wisp\narg store server2-node\narg listen 127.0.0.1:7800\narg package @PACKAGE@\narg src field\narg dir var/lib/host/field-node"
 
 [[handler]]
 type = "self"
@@ -18,7 +18,7 @@ type = "timer"
 
 [[handler]]
 type = "filesystem"
-path = "/var/lib/host/field-node"
+path = "/"
 
 [[handler]]
 type = "lifecycle"
@@ -48,6 +48,18 @@ keys = ["server2-node"]
 
 [[handler]]
 type = "random"
+
+# theater matches a policy's paths against the actor's own root and narrows a child's by path text
+# against its spawner's (ticket 0287), so this actor is rooted at "/", as root is, with root's own
+# path text for its one directory (field #95, lux)
+[permission_policy.file_system]
+type = "restrict"
+[permission_policy.file_system.config]
+read = true
+write = true
+execute = false
+allowed_paths = ["/var/lib/host/field-node"]
+write_paths = ["/var/lib/host/field-node"]
 
 [permission_policy.runtime]
 type = "restrict"

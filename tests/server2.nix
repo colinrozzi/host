@@ -10,6 +10,11 @@
 #     the real allowlist): a read key gets status in full and is refused start; an operate key is
 #     refused list; an unknown key is denied; a wrong pin and plain TCP get nothing; the TLS key is
 #     the host user's, 0600; on the server, the lo fence also holds through its own addresses
+#   - the field node and its peer (0307): root autostarts both (the test waits for that before ssh:
+#     a login racing their start stalled the driver); the node's door answers on loopback only; an
+#     event signed in the VM is admitted and pulled back; its key is in the key dir, host's, 0600;
+#     and a probe in each one's place (same root "/", same restrict) writes its own directory and is
+#     denied the other's, the key dir, /etc and /var/lib/host itself (lux)
 { pkgs, modules, hasRoot, rootClient }:
 let
   ssh-keys = import "${pkgs.path}/nixos/tests/ssh-keys.nix" pkgs;
@@ -49,9 +54,85 @@ let
     sig = k.sign(eid.encode()).signature.hex()
     r = req(f"admit {sig} {len(text)}\n".encode() + text)
     if not r.startswith(b"ok 64\n" + eid.encode()): sys.exit(f"admit: {r[:200]!r}")
-    p = req(b"pull -\n")
-    if not (p.startswith(b"ok ") and eid.encode() in p): sys.exit(f"pull: {p[:300]!r}")
+    # a pull walks the seen chain, which the node extends on its timer, not at admit
+    for _ in range(40):
+        p = req(b"pull -\n")
+        if p.startswith(b"ok ") and eid.encode() in p: break
+        time.sleep(0.5)
+    else: sys.exit(f"pull: {p[:300]!r}")
     print("ok")
+  '';
+  # lux's fence check (0307): a probe with a service's filesystem shape exactly (rooted at "/", restrict
+  # to its own /var/lib/host/NAME) tries what it must not, and writes what happened into its own
+  # directory, for the test to read. Bundled here with the bundler field uses, test-only
+  bundler = pkgs.fetchurl {
+    url = "https://github.com/colinrozzi/wisp/releases/download/v0.1.66/theater-repl-linux-x86_64";
+    sha256 = "6400533b6fa76a26a5568c4154deb359d769cc2a7e1da11ab13035119154ff0b";
+  };
+  probeWisp = pkgs.writeText "probe.wisp" ''
+    (define r (lambda (x) (match x ((ok v) "allowed") ((err e) "denied"))))
+    (define OWN (start-arg "own"))
+    (define OTHER (start-arg "other"))
+    (define OUT (string-append OWN "/probe-result"))
+    ; one line a check, so a stop shows where; "done" last
+    (define say (lambda (what x) (fs-append OUT (string-append what " " (r x) "\n"))))
+    (fs-write OUT "")
+    (say "own-write" (fs-write (string-append OWN "/probe-own") "x"))
+    (say "other-list" (fs-list OTHER))
+    (say "other-write" (fs-write (string-append OTHER "/probe") "x"))
+    (say "keys-list" (fs-list "var/lib/host/keys"))
+    (say "keys-read" (fs-read-text "var/lib/host/keys/server2-node.key"))
+    (say "etc-read" (fs-read-text "etc/passwd"))
+    (say "etc-write" (fs-write "etc/probe" "x"))
+    (say "root-list" (fs-list "var/lib/host"))
+    (fs-append OUT "done\n")
+  '';
+  probeManifest = own: other: pkgs.writeText "probe-${own}.toml" ''
+    name = "probe-${own}"
+    version = "0.1.0"
+    package = "@PACKAGE@"
+    initial_state = "start probe/probe.wisp\narg own var/lib/host/${own}\narg other var/lib/host/${other}"
+
+    # a start file runs on the timer handler
+    [[handler]]
+    type = "timer"
+
+    [[handler]]
+    type = "filesystem"
+    path = "/"
+
+    [[handler]]
+    type = "tcp"
+    allowed_listen = []
+    allowed_connect = []
+
+    [[handler]]
+    type = "process"
+    allowed_programs = []
+    max_processes = 0
+
+    [[handler]]
+    type = "keys"
+    keys = []
+
+    [permission_policy.file_system]
+    type = "restrict"
+    [permission_policy.file_system.config]
+    read = true
+    write = true
+    execute = false
+    allowed_paths = ["/var/lib/host/${own}"]
+    write_paths = ["/var/lib/host/${own}"]
+
+    [permission_policy.runtime]
+    type = "disallow"
+  '';
+  probePackage = pkgs.runCommand "probe-wasm" { nativeBuildInputs = [ pkgs.binaryen ]; } ''
+    export HOME=$TMPDIR
+    cp ${bundler} $TMPDIR/theater-repl; chmod +x $TMPDIR/theater-repl
+    mkdir -p src/probe $out; cp ${probeWisp} src/probe/probe.wisp
+    $TMPDIR/theater-repl bundle --manifest ${probeManifest "field-node" "field-peer"} $TMPDIR/probe src probe/probe.wisp
+    cp $TMPDIR/probe.wasm $out/probe.wasm
   '';
 in
 pkgs.testers.runNixOSTest {
@@ -61,6 +142,9 @@ pkgs.testers.runNixOSTest {
     users.users.root.openssh.authorizedKeys.keys = lib.mkForce [ ssh-keys.snakeOilPublicKey ];
     users.users.other = { isNormalUser = true; };
     host.rootAllowlist = lib.mkForce "${testKeys}/allowlist";
+    # the fence probes, each in a service's place (same root, same restrict text); started by name
+    host.services.probe-node = { package = "${probePackage}/probe.wasm"; manifest = probeManifest "field-node" "field-peer"; };
+    host.services.probe-peer = { package = "${probePackage}/probe.wasm"; manifest = probeManifest "field-peer" "field-node"; };
     # python3 with PyNaCl: fieldCheck signs its event in the VM (the driver stays stock)
     environment.systemPackages = [ pkgs.netcat-openbsd (pkgs.python3.withPackages (p: [ p.pynacl ])) rootClient ];
     virtualisation.memorySize = 1024;
@@ -73,6 +157,10 @@ pkgs.testers.runNixOSTest {
     start_all()
     server.wait_for_unit("multi-user.target")
     server.wait_for_unit("sshd.service")
+    if has_root:
+        # root's autostarts settle first (each child compiles its wasm), so later subtests run on a
+        # steady server
+        server.wait_until_succeeds("journalctl -u host-theater --no-pager | grep -q 'autostart field-peer -> '", timeout=120)
     client.wait_for_unit("multi-user.target")
 
     with subtest("ssh: keys only, root by key"):
@@ -171,7 +259,7 @@ pkgs.testers.runNixOSTest {
             assert out.strip() == "err denied", out
             out = client.fail(f"root --host server --connect server:7900 --pin {'0' * 64} --key ${testKeys}/vmread.key --as vmread status 2>&1")
             assert "doesn't match the pin" in out, out
-            out = client.succeed("printf 'status\\n' | nc -q 2 -w 5 server 7900 | tr -d '\\0' || true")
+            out = client.succeed("printf 'status\n' | nc -q 2 -w 5 server 7900 | tr -d '\\0' || true")
             assert "ok" not in out and "root" not in out, f"plain TCP got {out!r}"
             journal = server.succeed("journalctl -u host-theater --no-pager")
             assert "authenticated as vmread" in journal and "vmread: start x -> err not allowed" in journal, journal[-2000:]
@@ -188,15 +276,36 @@ pkgs.testers.runNixOSTest {
         with subtest("the field node and its peer, started by root (0307)"):
             # root autostarts both from /etc/host/manifests; the node serves its door on loopback only
             server.wait_for_open_port(7800)
-            out = server.succeed("printf 'head\\n' | nc -q 2 -w 5 127.0.0.1 7800")
+            out = server.succeed("printf 'head\n' | nc -q 2 -w 5 127.0.0.1 7800")
             assert out.startswith("ok "), out
             client.fail("nc -z -w 3 server 7800")
-            # its own key, made through the key handler on first start, in the key dir
-            keys = server.succeed("find /var/lib/host/keys -type f -printf '%u %m %p\\n'")
-            assert keys.strip() and all(l.startswith("host 600 ") for l in keys.strip().splitlines()), keys
             # a signed event is admitted, and a pull from the start returns it
-            out = server.succeed("python3 ${fieldCheck}")
+            status, out = server.execute("python3 ${fieldCheck} 2>&1")
+            if out.strip() != "ok":
+                print(server.execute("ls -laR /var/lib/host/keys /var/lib/host/field-node | head -60; journalctl -u host-theater --no-pager | grep -v 'root: \\(connection\\|vm\\)' | tail -40")[1])
             assert out.strip() == "ok", out
+            # its own key, made through the key handler when it first signs (the admit's seen event), in
+            # the key dir: only files of the host user's, readable by it alone
+            keys = server.succeed("find /var/lib/host/keys -mindepth 1 -printf '%y %u %m %p\n'")
+            files = [l for l in keys.strip().splitlines() if l.startswith("f ")]
+            assert files and all(l.startswith("f host 600 ") for l in files), f"key dir: {keys!r}"
+            # the store is in the node's own directory
+            server.succeed("test -d /var/lib/host/field-node/events")
+            # lux: with the root at "/", the restrict is the only fence; a probe in each service's
+            # place may write its own directory and touch nothing else
+            pin = server.succeed("root fingerprint /var/lib/host/tls/cert.pem").strip()
+            ask = f"root --host server --connect server:7900 --pin {pin} --key ${testKeys}/vmop.key --as vmop"
+            for own, other in (("field-node", "field-peer"), ("field-peer", "field-node")):
+                out = client.succeed(f"{ask} start probe-{own.split('-')[1]}")
+                assert out.startswith("ok "), out
+                status, res = server.execute(f"timeout 30 sh -c 'until grep -qx done /var/lib/host/{own}/probe-result 2>/dev/null; do sleep 1; done'; cat /var/lib/host/{own}/probe-result")
+                assert res.strip().endswith("done"), f"probe in {own}'s place stopped: {res!r}"
+                got = dict(l.split(" ", 1) for l in res.strip().splitlines()[:-1])
+                want = {"own-write": "allowed", "other-list": "denied", "other-write": "denied", "keys-list": "denied",
+                        "keys-read": "denied", "etc-read": "denied", "etc-write": "denied", "root-list": "denied"}
+                assert got == want, f"probe in {own}'s place: {got}"
+                server.fail(f"test -e /var/lib/host/{other}/probe")
+                server.fail("test -e /etc/probe")
             # root started the peer too (server3's gate is out of the VM's reach, so it only tries)
             server.succeed("journalctl -u host-theater --no-pager | grep -q 'autostart field-peer -> ok'")
   '';
