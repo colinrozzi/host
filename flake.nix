@@ -21,14 +21,16 @@
       rootWasm = root.packages.${system}.root-wasm;
       # the client (`root`): bin/deploy's status check, and the VM test's
       rootClient = root.packages.${system}.client;
-      # the field node and its peer (0307): the field repo's release files, downloaded by their
-      # published sha256s (its release workflow builds them reproducibly; anyone can check with
-      # nix build github:colinrozzi/field/v0.1.23#packages)
-      fieldRelease = "https://github.com/colinrozzi/field/releases/download/v0.1.23";
-      fieldNode = pkgs.fetchurl { url = "${fieldRelease}/field-node.wasm";
+      # the field node and its peer (0307): the field repo's release files, each from its own release,
+      # downloaded by its published sha256 (the release workflow builds them reproducibly; anyone can
+      # check with nix build github:colinrozzi/field/<tag>#packages)
+      fieldRelease = tag: "https://github.com/colinrozzi/field/releases/download/${tag}";
+      fieldNode = pkgs.fetchurl { url = "${fieldRelease "v0.1.23"}/field-node.wasm";
         sha256 = "51d01318542ed17aeee2608ad8c472ac39e88922999d011a72de9220c02b6df3"; };
-      fieldPeer = pkgs.fetchurl { url = "${fieldRelease}/field-peer.wasm";
-        sha256 = "8c4ac8869fc114c2e678279c672b03c5c4686e85c569dd80f8521d5901f5eba1"; };
+      # v0.1.29: resubscribes after a silent or closed stream (#105), logs each direction's state,
+      # and the peer fixes of v0.1.25-0.1.26 (transport never final, bounded retries and blobs)
+      fieldPeer = pkgs.fetchurl { url = "${fieldRelease "v0.1.29"}/field-peer.wasm";
+        sha256 = "4667322597464db6a822501a3e646b95c77597e6a84a2b2df694b328c987ee03"; };
       hostModule = {
         host.theater = theaterPkg;
         host.rootWasm = "${rootWasm}/root.wasm";
