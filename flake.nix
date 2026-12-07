@@ -10,10 +10,11 @@
     # the root actor (colinrozzi/root, 0297), at release v0.2.1: pinned in flake.lock (rev and narHash),
     # with its own lock, so the wasm is
     # the one that repo builds and releases (nix build github:colinrozzi/root/<rev>#root-wasm)
-    root.url = "github:colinrozzi/root/v0.2.1";
-    # the field (0307): its sources at a release tag, pinned in flake.lock; the packages below bundle
-    # them, nothing else is taken from it
-    field = { url = "github:colinrozzi/field/v0.1.19"; flake = false; };
+    root.url = "github:colinrozzi/root/1531cbc5c8eacd9e1181ff6cfe33de898048c920";   # root PR 6 (0.3.0: the 0307 exception, autostart); v0.3.0's tag once merged
+    # the field (0307): its packages, field-node.wasm and field-peer.wasm, as the field repo builds and
+    # releases them (nix build github:colinrozzi/field/<tag>#packages), pinned in flake.lock. At field
+    # PR 92's rev until its first release tag; host takes nothing else from it. It keeps its own nixpkgs
+    field.url = "github:colinrozzi/field/1d0807eb84e84366a0c8763ce3cec1b80ba16e8a";
   };
 
   outputs = { self, nixpkgs, disko, theater, root, field, ... }:
@@ -24,27 +25,8 @@
       rootWasm = root.packages.${system}.root-wasm;
       # the client (`root`): bin/deploy's status check, and the VM test's
       rootClient = root.packages.${system}.client;
-      # the bundler (0307): theater-repl v0.1.66's own linux binary (statically linked), by its sha256.
-      # `bundle --manifest` builds a package that imports exactly what its manifest grants; the
-      # interpreter in it is this binary's, and binaryen's wasm-merge composes the crypto library
-      bundler = pkgs.fetchurl {
-        url = "https://github.com/colinrozzi/wisp/releases/download/v0.1.66/theater-repl-linux-x86_64";
-        # the release's own published sha256 (theater-repl-linux-x86_64.sha256), of the file itself
-        sha256 = "6400533b6fa76a26a5568c4154deb359d769cc2a7e1da11ab13035119154ff0b";
-      };
-      # a field package: NAME's start file and the modules it loads, from the pinned field, bundled
-      # against hosts/server2/manifests/NAME.toml -> $out/NAME.wasm
-      fieldPackage = name: files: pkgs.runCommand "${name}-wasm" { nativeBuildInputs = [ pkgs.binaryen ]; } ''
-        export HOME=$TMPDIR
-        cp ${bundler} $TMPDIR/theater-repl; chmod +x $TMPDIR/theater-repl
-        mkdir -p src/field $out
-        ${pkgs.lib.concatMapStrings (f: "cp ${field}/${f}.wisp src/field/\n") files}
-        $TMPDIR/theater-repl bundle --manifest ${./hosts/server2/manifests}/${name}.toml $TMPDIR/${name} src \
-          ${pkgs.lib.concatMapStringsSep " " (f: "field/${f}.wisp") files}
-        cp $TMPDIR/${name}.wasm $out/${name}.wasm
-      '';
-      fieldNode = fieldPackage "field-node" [ "node" "server" "store" "subscribe" "door" "forwarder" "paths" "idmodel" "eventmodel" ];
-      fieldPeer = fieldPackage "field-peer" [ "peer-package" "peer" "paths" ];
+      # both packages, their sha256s and the manifest templates (field's package/)
+      fieldPkgs = field.packages.${system}.packages;
       hostModule = {
         host.theater = theaterPkg;
         host.rootWasm = "${rootWasm}/root.wasm";
@@ -53,8 +35,8 @@
         # the keys that may connect, and their rights (0298): reviewed, in this repo
         host.rootAllowlist = ./keys/allowlist;
         # the field node and its peer (0307), started by root by name
-        host.services.field-node = { package = "${fieldNode}/field-node.wasm"; manifest = ./hosts/server2/manifests/field-node.toml; };
-        host.services.field-peer = { package = "${fieldPeer}/field-peer.wasm"; manifest = ./hosts/server2/manifests/field-peer.toml; };
+        host.services.field-node = { package = "${fieldPkgs}/field-node.wasm"; manifest = ./hosts/server2/manifests/field-node.toml; };
+        host.services.field-peer = { package = "${fieldPkgs}/field-peer.wasm"; manifest = ./hosts/server2/manifests/field-peer.toml; };
       };
     in
     {
@@ -70,7 +52,7 @@
       };
 
       packages.${system} = { theater = theaterPkg; root = rootWasm; root-client = rootClient;
-                             field-node = fieldNode; field-peer = fieldPeer; };
+                             field-packages = fieldPkgs; };
 
       # the root actor's own test (test.sh under theater) is in colinrozzi/root's CI; here the VM test
       checks.${system}.server2 = import ./tests/server2.nix {

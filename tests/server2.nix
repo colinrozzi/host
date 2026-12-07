@@ -26,6 +26,8 @@ let
   '';
 in
 pkgs.testers.runNixOSTest {
+  # PyNaCl signs the test event the field node admits (an author key of the test's own)
+  extraPythonPackages = p: [ p.pynacl ];
   name = "server2";
   nodes.server = { lib, ... }: {
     imports = modules;
@@ -153,5 +155,31 @@ pkgs.testers.runNixOSTest {
                 server.succeed(f"nc -z -w 3 {own} 7900")
                 out = server.fail(f"runuser -u other -- nc -z -w 3 {own} 7900 2>&1")
                 assert "runuser:" not in out, out
+
+    if has_root:
+        with subtest("the field node and its peer, started by root (0307)"):
+            import hashlib, time, nacl.signing
+            # root autostarts both from /etc/host/manifests; the node serves its door on loopback only
+            server.wait_for_open_port(7800)
+            out = server.succeed("printf 'head\\n' | nc -q 2 -w 5 127.0.0.1 7800")
+            assert out.startswith("ok "), out
+            client.fail("nc -z -w 3 server 7800")
+            # its own key, made through the key handler on first start, in the key dir
+            server.succeed("test -s /var/lib/host/keys/server2-node.key")
+            assert server.succeed("stat -c '%U %a' /var/lib/host/keys/server2-node.key").strip() == "host 600"
+            # a signed event is admitted, and a pull from the start returns it
+            k = nacl.signing.SigningKey.generate()
+            author = k.verify_key.encode().hex()
+            text = f"field 1\nauthor {author}\nscope x/vm\nkind x.note\ntime {int(time.time() * 1000)}\nbody 5\nhello"
+            eid = hashlib.sha256(text.encode()).hexdigest()
+            sig = k.sign(eid.encode()).signature.hex()
+            server.succeed(f"printf '%s' '{text}' > /tmp/ev")
+            out = server.succeed(f"(printf 'admit {sig} {len(text)}\\n'; cat /tmp/ev) | nc -q 2 -w 5 127.0.0.1 7800")
+            assert out.startswith(f"ok 64\n{eid}"), out
+            out = server.succeed("printf 'pull -\\n' | nc -q 3 -w 5 127.0.0.1 7800")
+            assert out.startswith("ok ") and eid in out, out[:300]
+            # the peer is running too (server3's gate is out of the VM's reach, so it only tries)
+            assert "field-peer" in server.succeed("journalctl -u host-theater --no-pager | grep -i autostart || true") \
+                or "field-peer" in server.succeed("journalctl -u host-theater --no-pager"), "no sign of field-peer starting"
   '';
 }

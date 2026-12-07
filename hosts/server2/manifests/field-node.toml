@@ -1,6 +1,6 @@
 # server2's field node (0307; PLAN step 2), started by root from /etc/host/manifests by name. Its code
-# is the package (field v0.1.19's node.wisp and the modules it loads, bundled with theater-repl
-# v0.1.66's `bundle --manifest`, so it imports only what this manifest grants). Every grant is stated
+# is the package (field-node.wasm from the field repo's release, bundled against its package/field-node.toml: this
+# manifest has the same handler types, filled in for server2). Every grant is stated
 # (root's README): its store under /var/lib/host/field-node; its door on loopback 7800 (the gate, 0308,
 # relays to it later); message-server for its door and forwarders (senders children); the runtime to
 # spawn and stop only them; df, which its store runs before keeping a blob; its own key, server2-node,
