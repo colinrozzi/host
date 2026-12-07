@@ -22,6 +22,8 @@ path = "/var/lib/host/field-node"
 
 [[handler]]
 type = "lifecycle"
+# links its door and forwarders to it, so they end with it (lux; the 12-04 orphan door came from false)
+monitor = true
 
 [[handler]]
 type = "message-server"
