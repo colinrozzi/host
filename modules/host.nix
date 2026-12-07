@@ -26,6 +26,17 @@ in
     rootAllowlist = lib.mkOption { type = lib.types.nullOr lib.types.path; default = null;
       description = "root's allowlist: NAME PUBKEY RIGHT... per line (colinrozzi/root README)"; };
     controlPort = lib.mkOption { type = lib.types.port; default = 7900; };
+    # services root starts by name (0307): NAME -> { package = the wasm; manifest = its manifest,
+    # package = "@PACKAGE@" }. Each wasm goes to /etc/host/packages/NAME.wasm and its manifest, with
+    # that path filled in, to /etc/host/manifests/NAME.toml (root resolves a name there only); both
+    # root-owned, read-only to the host user. Their state is /var/lib/host/NAME (the host user's).
+    services = lib.mkOption {
+      type = lib.types.attrsOf (lib.types.submodule { options = {
+        package = lib.mkOption { type = lib.types.path; };
+        manifest = lib.mkOption { type = lib.types.path; };
+      }; });
+      default = { };
+    };
   };
 
   config = lib.mkMerge [
@@ -33,7 +44,11 @@ in
       users.groups.host = { };
       users.users.host = { isSystemUser = true; group = "host"; home = "/var/lib/host"; };
       # services' manifests: root's, read-only to the host user (the root actor reads them)
-      environment.etc."host/manifests/.keep".text = "";
+      environment.etc = { "host/manifests/.keep".text = ""; }
+        // lib.mapAttrs' (name: svc: lib.nameValuePair "host/packages/${name}.wasm" { source = svc.package; }) cfg.services
+        // lib.mapAttrs' (name: svc: lib.nameValuePair "host/manifests/${name}.toml" {
+             text = lib.replaceStrings [ "@PACKAGE@" ] [ "/etc/host/packages/${name}.wasm" ] (builtins.readFile svc.manifest);
+           }) cfg.services;
 
       networking.nftables.tables.host-control = {
         family = "inet";
@@ -101,7 +116,8 @@ in
           RestartSec = 2;
           User = "host";
           Group = "host";
-          StateDirectory = [ "host" "host/keys" ];
+          # its own state, the keys, and each service's state dir (/var/lib/host/NAME)
+          StateDirectory = [ "host" "host/keys" ] ++ map (n: "host/${n}") (lib.attrNames cfg.services);
           StateDirectoryMode = "0700";
           WorkingDirectory = "/var/lib/host";
           # theater's own state (THEATER_HOME, theater-store) under its state dir. It writes no log

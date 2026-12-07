@@ -65,6 +65,23 @@
         "type": "github"
       }
     },
+    "field": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796608150,
+        "narHash": "sha256-13TiMo1BiPzoxRmISKaxo2D2oX/8Zfl3R8K7Q41RTUA=",
+        "owner": "colinrozzi",
+        "repo": "field",
+        "rev": "ecbdf76064e4984feb6662323f4b5e0bab61a0f4",
+        "type": "github"
+      },
+      "original": {
+        "owner": "colinrozzi",
+        "ref": "v0.1.19",
+        "repo": "field",
+        "type": "github"
+      }
+    },
     "flake-utils": {
       "inputs": {
         "systems": "systems"
@@ -168,6 +185,7 @@
     "root": {
       "inputs": {
         "disko": "disko",
+        "field": "field",
         "nixpkgs": "nixpkgs",
         "root": "root_2",
         "theater": "theater_2"

@@ -1,0 +1,52 @@
+# server2's field node (0307; PLAN step 2), started by root from /etc/host/manifests by name. Its code
+# is the package (field v0.1.19's node.wisp and the modules it loads, bundled with theater-repl
+# v0.1.66's `bundle --manifest`, so it imports only what this manifest grants). Every grant is stated
+# (root's README): its store under /var/lib/host/field-node; its door on loopback 7800 (the gate, 0308,
+# relays to it later); message-server for its door and forwarders (senders children); the runtime to
+# spawn and stop only them; df, which its store runs before keeping a blob; its own key, server2-node,
+# which signs its field.seen events only (lux, condition 5); random for its door's token.
+name = "field-node"
+version = "0.1.0"
+package = "@PACKAGE@"
+initial_state = "start field/node.wisp\narg store server2-node\narg listen 127.0.0.1:7800\narg package @PACKAGE@\narg src field"
+
+[[handler]]
+type = "self"
+
+[[handler]]
+type = "timer"
+
+[[handler]]
+type = "filesystem"
+path = "/var/lib/host/field-node"
+
+[[handler]]
+type = "lifecycle"
+
+[[handler]]
+type = "message-server"
+senders = ["children"]
+
+[[handler]]
+type = "runtime"
+
+[[handler]]
+type = "tcp"
+allowed_listen = ["127.0.0.1:7800"]
+allowed_connect = []
+
+[[handler]]
+type = "process"
+allowed_programs = ["df"]
+max_processes = 2
+
+[[handler]]
+type = "keys"
+keys = ["server2-node"]
+
+[[handler]]
+type = "random"
+
+[permission_policy.runtime]
+type = "restrict"
+config = { inspect = false, mutate = false, children = true }

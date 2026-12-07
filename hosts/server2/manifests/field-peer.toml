@@ -1,0 +1,44 @@
+# server2's peer (0307): follows server3's store into server2's node and back, both by subscription
+# (field v0.1.19's peer-package.wisp), through server3's gate with its own key, server2-peer, which
+# signs only the gate's challenge (lux, condition 5) and reaches server3's gate-keys only through
+# field-trust, which colin approves. Every grant stated: its cursors under /var/lib/host/field-peer; tcp to
+# the local node and server3's gate only, never a listen; message-server for its start report to
+# root; no process, no runtime.
+name = "field-peer"
+version = "0.1.0"
+package = "@PACKAGE@"
+initial_state = "start field/peer-package.wisp\narg in server3\narg out server3-push\narg remote tls:new.colinrozzi.com:new.colinrozzi.com:7443:server2-peer\narg local 127.0.0.1:7800"
+
+[[handler]]
+type = "self"
+
+[[handler]]
+type = "timer"
+
+[[handler]]
+type = "filesystem"
+path = "/var/lib/host/field-peer"
+
+[[handler]]
+type = "message-server"
+senders = []
+
+[[handler]]
+type = "tcp"
+allowed_listen = []
+allowed_connect = ["127.0.0.1:7800", "new.colinrozzi.com:7443"]
+# server3's gate serves a Let's Encrypt certificate for new.colinrozzi.com (issuer YE1, checked
+# 12-06): verified by its CA, never skip_verify (lux); not pinned, since a pin breaks at each renewal
+client_tls = { enabled = true, skip_verify = false, auto_handshake = false }
+
+[[handler]]
+type = "keys"
+keys = ["server2-peer"]
+
+[[handler]]
+type = "process"
+allowed_programs = []
+max_processes = 0
+
+[permission_policy.runtime]
+type = "disallow"
