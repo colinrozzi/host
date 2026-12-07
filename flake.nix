@@ -7,10 +7,10 @@
     # theater at a main rev; flake.lock pins its rev and narHash, so the binary is the one this
     # source builds. It keeps its own nixpkgs, as its CI builds it.
     theater.url = "github:colinrozzi/theater/8ec7f5365f3f7de2f4d2a4f25a3ce8cb16de8d28";
-    # the root actor (colinrozzi/root, 0297), at release v0.2.1: pinned in flake.lock (rev and narHash),
+    # the root actor (colinrozzi/root, 0297), at release v0.3.0 (the 0307 grants, removed by 0310; autostart): pinned in flake.lock (rev and narHash),
     # with its own lock, so the wasm is
     # the one that repo builds and releases (nix build github:colinrozzi/root/<rev>#root-wasm)
-    root.url = "github:colinrozzi/root/1531cbc5c8eacd9e1181ff6cfe33de898048c920";   # root PR 6 (0.3.0: the 0307 exception, autostart); v0.3.0's tag once merged
+    root.url = "github:colinrozzi/root/v0.3.0";
   };
 
   outputs = { self, nixpkgs, disko, theater, root, ... }:
