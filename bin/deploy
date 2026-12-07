@@ -8,7 +8,9 @@
 # A deploy refuses, changing nothing, unless the working tree is clean and HEAD is origin/main
 # (fetched first): what goes on the machine is what was reviewed and merged, never a local edit.
 # It runs nixos-rebuild switch --flake .#HOST --target-host root@HOST (built here, copied over ssh),
-# then prints the generation before and after, whether host-theater restarted, and the root actor's
+# then, when host-theater didn't restart, restarts each service whose package or manifest changed
+# through root's way in (stop, start; new ones start, gone ones stop), then prints the generation
+# before and after, whether host-theater restarted, and the root actor's
 # answer to status, asked the way anyone asks it (0298): root's client from this flake, over TLS to
 # HOST:7900, pinning the certificate whose sha256 it reads over ssh (ssh vouches for it), signing as
 # the desktop key (ROOT_KEY, default ~/.config/root/desktop.key; ROOT_AS, default desktop). A
@@ -38,14 +40,36 @@ ssh=(ssh -o BatchMode=yes -o ConnectTimeout=15 "root@$host")
 on() { "${ssh[@]}" "$@"; }
 gen() { on 'readlink /nix/var/nix/profiles/system'; }
 inv() { on 'systemctl show host-theater -p InvocationID --value'; }
-status() {
+# one request to the root actor, asked the way anyone asks it (0298): root's client over TLS
+rootc() {
   local client pin addr
   client=$(nix build --no-link --print-out-paths .#root-client)/bin/root || { echo "no root client"; return; }
   pin=$(on 'cat /var/lib/host/tls/cert.pem' | "$client" fingerprint /dev/stdin) || { echo "no certificate on $host"; return; }
   addr=$(ssh -G "$host" | awk '/^hostname /{print $2; exit}')
   [[ $addr == *:* ]] && addr="[$addr]"
   "$client" --host "$host" --connect "$addr:7900" --pin "$pin" \
-    --key "${ROOT_KEY:-$HOME/.config/root/desktop.key}" --as "${ROOT_AS:-desktop}" status 2>&1 || true
+    --key "${ROOT_KEY:-$HOME/.config/root/desktop.key}" --as "${ROOT_AS:-desktop}" "$@" 2>&1 || true
+}
+status() { rootc status; }
+# each service's installed files and the store paths behind them: "<path> <target>" per line
+svcs() { on 'for f in /etc/host/packages/*.wasm /etc/host/manifests/*.toml; do [ -e "$f" ] && echo "$f $(readlink -f "$f")"; done; true'; }
+# BEFORE AFTER (svcs output) -> "<action> <name>" per service to act on: restart (its package or
+# manifest changed), start (new), stop (gone). A deploy that doesn't restart host-theater leaves
+# root's children running the bytes they started with (host #13, 12-06: field-peer kept its old
+# package until tova restarted it by hand; ticket 94110d11).
+changed() {
+  awk -v before="$1" -v after="$2" 'BEGIN {
+    n = split(before, b, "\n"); for (i = 1; i <= n; i++) if (split(b[i], w, " ") == 2) old[w[1]] = w[2]
+    n = split(after, a, "\n"); for (i = 1; i <= n; i++) if (split(a[i], w, " ") == 2) new[w[1]] = w[2]
+    for (p in new) if (p ~ /^\/etc\/host\/manifests\/[a-z0-9-]+\.toml$/) {
+      name = p; sub(/^.*\//, "", name); sub(/\.toml$/, "", name); pk = "/etc/host/packages/" name ".wasm"
+      if (!(p in old)) print "start", name
+      else if (old[p] != new[p] || old[pk] != new[pk]) print "restart", name
+    }
+    for (p in old) if (p ~ /^\/etc\/host\/manifests\/[a-z0-9-]+\.toml$/ && !(p in new)) {
+      name = p; sub(/^.*\//, "", name); sub(/\.toml$/, "", name); print "stop", name
+    }
+  }' | sort
 }
 
 if [ $rollback = 0 ]; then
@@ -58,21 +82,36 @@ else
   head=$(git rev-parse HEAD); what="rollback"
 fi
 
-g0=$(gen); i0=$(inv)
+g0=$(gen); i0=$(inv); s0=$(svcs)
 echo "deploy: $host, $what; before: $g0"
 if [ $rollback = 0 ]; then
   nixos-rebuild switch --flake ".#$host" --target-host "root@$host"
 else
   nixos-rebuild switch --rollback --target-host "root@$host"
 fi
-g1=$(gen); i1=$(inv)
+g1=$(gen); i1=$(inv); s1=$(svcs)
 [ "$i0" = "$i1" ] && restarted="host-theater not restarted" || restarted="host-theater restarted"
+# host-theater restarted: root and every child started on the new files. If not, the services whose
+# files changed are restarted through root's way in (stop, then start), new ones started, gone ones
+# stopped
+acted=""
+if [ "$i0" = "$i1" ]; then
+  while read -r act name; do
+    [ -n "$name" ] || continue
+    case $act in
+      restart) r1=$(rootc stop "$name"); r2=$(rootc start "$name"); echo "deploy: $name changed: stop -> ${r1:0:60}; start -> ${r2:0:60}" ;;
+      start) r2=$(rootc start "$name"); echo "deploy: $name is new: start -> ${r2:0:60}" ;;
+      stop) r1=$(rootc stop "$name"); echo "deploy: $name is gone: stop -> ${r1:0:60}" ;;
+    esac
+    acted="$acted $act:$name"
+  done < <(changed "$s0" "$s1")
+fi
 st=$(status)
 echo "deploy: $host now $g1 (was $g0); $restarted"
 echo "deploy: status: $st"
 case $st in ok\ *) ok=1 ;; *) ok=0; echo "deploy: the root actor didn't answer status: look (ssh root@$host journalctl -u host-theater), or roll back (bin/deploy --rollback $host)" ;; esac
 
-line="deploy $host: $what, $g0 -> $g1, $restarted; status ${st:0:80}"
+line="deploy $host: $what, $g0 -> $g1, $restarted${acted:+; services$acted}; status ${st:0:80}"
 chat=${HOST_CHAT:-$HOME/work/experiment/lib/chat}
 if [ -n "$as" ] && [ -x "$chat" ]; then
   "$chat" "$as" say host "$as: $line" >/dev/null && echo "deploy: posted in the host conversation"
