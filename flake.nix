@@ -11,12 +11,9 @@
     # with its own lock, so the wasm is
     # the one that repo builds and releases (nix build github:colinrozzi/root/<rev>#root-wasm)
     root.url = "github:colinrozzi/root/v0.3.0";
-    # field #95 (arg dir, the templates' restrict) until v0.1.22 is released; then its release files
-    # again, by sha256, and this input goes
-    field.url = "github:colinrozzi/field/be288cc2c9047a4be3b5d35f0400f30419990957";
   };
 
-  outputs = { self, nixpkgs, disko, theater, root, field, ... }:
+  outputs = { self, nixpkgs, disko, theater, root, ... }:
     let
       system = "x86_64-linux";
       pkgs = import nixpkgs { inherit system; };
@@ -24,9 +21,14 @@
       rootWasm = root.packages.${system}.root-wasm;
       # the client (`root`): bin/deploy's status check, and the VM test's
       rootClient = root.packages.${system}.client;
-      # the field node and its peer (0307): field #95's build until v0.1.22's release files
-      fieldNode = "${field.packages.${system}.packages}/field-node.wasm";
-      fieldPeer = "${field.packages.${system}.packages}/field-peer.wasm";
+      # the field node and its peer (0307): the field repo's release files, downloaded by their
+      # published sha256s (its release workflow builds them reproducibly; anyone can check with
+      # nix build github:colinrozzi/field/v0.1.22#packages)
+      fieldRelease = "https://github.com/colinrozzi/field/releases/download/v0.1.22";
+      fieldNode = pkgs.fetchurl { url = "${fieldRelease}/field-node.wasm";
+        sha256 = "51d01318542ed17aeee2608ad8c472ac39e88922999d011a72de9220c02b6df3"; };
+      fieldPeer = pkgs.fetchurl { url = "${fieldRelease}/field-peer.wasm";
+        sha256 = "550ce7cc860897fe69bc942122c7ecbf5d7b4e29629a5cf5ce82ad3648cca596"; };
       hostModule = {
         host.theater = theaterPkg;
         host.rootWasm = "${rootWasm}/root.wasm";
