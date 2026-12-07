@@ -65,6 +65,25 @@
         "type": "github"
       }
     },
+    "field": {
+      "inputs": {
+        "nixpkgs": "nixpkgs"
+      },
+      "locked": {
+        "lastModified": 1796614317,
+        "narHash": "sha256-bDafjeRqxPW6Q6K+FI28cdohr8cTNMbKBjaG8L1zvTE=",
+        "owner": "colinrozzi",
+        "repo": "field",
+        "rev": "be288cc2c9047a4be3b5d35f0400f30419990957",
+        "type": "github"
+      },
+      "original": {
+        "owner": "colinrozzi",
+        "repo": "field",
+        "rev": "be288cc2c9047a4be3b5d35f0400f30419990957",
+        "type": "github"
+      }
+    },
     "flake-utils": {
       "inputs": {
         "systems": "systems"
@@ -135,16 +154,16 @@
     },
     "nixpkgs_3": {
       "locked": {
-        "lastModified": 1773840656,
-        "narHash": "sha256-9tpvMGFteZnd3gRQZFlRCohVpqooygFuy9yjuyRL2C0=",
+        "lastModified": 1796087880,
+        "narHash": "sha256-P2MPChVGraSc3Lt8RCUpTwu07reSinLxqmVV/rzq2io=",
         "owner": "NixOS",
         "repo": "nixpkgs",
-        "rev": "9cf7092bdd603554bd8b63c216e8943cf9b12512",
+        "rev": "c555305170f8bdcc9d420912c04cdf3d6d61d08c",
         "type": "github"
       },
       "original": {
         "owner": "NixOS",
-        "ref": "nixpkgs-unstable",
+        "ref": "nixos-unstable",
         "repo": "nixpkgs",
         "type": "github"
       }
@@ -165,10 +184,27 @@
         "type": "github"
       }
     },
+    "nixpkgs_5": {
+      "locked": {
+        "lastModified": 1773840656,
+        "narHash": "sha256-9tpvMGFteZnd3gRQZFlRCohVpqooygFuy9yjuyRL2C0=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "9cf7092bdd603554bd8b63c216e8943cf9b12512",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixpkgs-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
     "root": {
       "inputs": {
         "disko": "disko",
-        "nixpkgs": "nixpkgs",
+        "field": "field",
+        "nixpkgs": "nixpkgs_2",
         "root": "root_2",
         "theater": "theater_2"
       }
@@ -176,21 +212,21 @@
     "root_2": {
       "inputs": {
         "crane": "crane",
-        "nixpkgs": "nixpkgs_2",
+        "nixpkgs": "nixpkgs_3",
         "rust-overlay": "rust-overlay",
         "theater": "theater"
       },
       "locked": {
-        "lastModified": 1796581195,
-        "narHash": "sha256-IyOc/Cm86KaMOQaA0eOdbsf/ZyEjwGU0MwIkI14NftY=",
+        "lastModified": 1796609710,
+        "narHash": "sha256-BEeY0Rw9fcgE7gns8J6hCoAcER3xRDDu1/o3WIaqMYI=",
         "owner": "colinrozzi",
         "repo": "root",
-        "rev": "38563e2ad31d3a44113c72e5ac18fdc2549c2bba",
+        "rev": "dd2d62194112f5d722c0ea5e432c91168cf3712e",
         "type": "github"
       },
       "original": {
         "owner": "colinrozzi",
-        "ref": "v0.2.1",
+        "ref": "v0.3.0",
         "repo": "root",
         "type": "github"
       }
@@ -293,21 +329,21 @@
       "inputs": {
         "crane": "crane_2",
         "flake-utils": "flake-utils",
-        "nixpkgs": "nixpkgs_3",
+        "nixpkgs": "nixpkgs_4",
         "rust-overlay": "rust-overlay_2"
       },
       "locked": {
-        "lastModified": 1796390719,
-        "narHash": "sha256-n3sGhOatG0V7nZAQkCl7QvUYX1Uf00UbKvQl5TAIIZ0=",
+        "lastModified": 1796603463,
+        "narHash": "sha256-/P/cZZ9AvJPA0CyO4y1Zfe7/ZxFd/kJDPZH7UCN3ARc=",
         "owner": "colinrozzi",
         "repo": "theater",
-        "rev": "fe5e854eb502ec7434bda104e8d6e4db715b036b",
+        "rev": "8ec7f5365f3f7de2f4d2a4f25a3ce8cb16de8d28",
         "type": "github"
       },
       "original": {
         "owner": "colinrozzi",
         "repo": "theater",
-        "rev": "fe5e854eb502ec7434bda104e8d6e4db715b036b",
+        "rev": "8ec7f5365f3f7de2f4d2a4f25a3ce8cb16de8d28",
         "type": "github"
       }
     },
@@ -315,7 +351,7 @@
       "inputs": {
         "crane": "crane_3",
         "flake-utils": "flake-utils_2",
-        "nixpkgs": "nixpkgs_4",
+        "nixpkgs": "nixpkgs_5",
         "rust-overlay": "rust-overlay_3"
       },
       "locked": {

@@ -7,10 +7,10 @@
     # theater at a main rev; flake.lock pins its rev and narHash, so the binary is the one this
     # source builds. It keeps its own nixpkgs, as its CI builds it.
     theater.url = "github:colinrozzi/theater/8ec7f5365f3f7de2f4d2a4f25a3ce8cb16de8d28";
-    # the root actor (colinrozzi/root, 0297), at release v0.2.1: pinned in flake.lock (rev and narHash),
+    # the root actor (colinrozzi/root, 0297), at release v0.3.0 (the 0307 grants, removed by 0310; autostart): pinned in flake.lock (rev and narHash),
     # with its own lock, so the wasm is
     # the one that repo builds and releases (nix build github:colinrozzi/root/<rev>#root-wasm)
-    root.url = "github:colinrozzi/root/v0.2.1";
+    root.url = "github:colinrozzi/root/v0.3.0";
   };
 
   outputs = { self, nixpkgs, disko, theater, root, ... }:
@@ -21,6 +21,14 @@
       rootWasm = root.packages.${system}.root-wasm;
       # the client (`root`): bin/deploy's status check, and the VM test's
       rootClient = root.packages.${system}.client;
+      # the field node and its peer (0307): the field repo's release files, downloaded by their
+      # published sha256s (its release workflow builds them reproducibly; anyone can check with
+      # nix build github:colinrozzi/field/v0.1.22#packages)
+      fieldRelease = "https://github.com/colinrozzi/field/releases/download/v0.1.22";
+      fieldNode = pkgs.fetchurl { url = "${fieldRelease}/field-node.wasm";
+        sha256 = "51d01318542ed17aeee2608ad8c472ac39e88922999d011a72de9220c02b6df3"; };
+      fieldPeer = pkgs.fetchurl { url = "${fieldRelease}/field-peer.wasm";
+        sha256 = "550ce7cc860897fe69bc942122c7ecbf5d7b4e29629a5cf5ce82ad3648cca596"; };
       hostModule = {
         host.theater = theaterPkg;
         host.rootWasm = "${rootWasm}/root.wasm";
@@ -28,6 +36,9 @@
         host.rootManifest = builtins.path { path = "${root}/manifest.toml"; name = "manifest.toml"; };
         # the keys that may connect, and their rights (0298): reviewed, in this repo
         host.rootAllowlist = ./keys/allowlist;
+        # the field node and its peer (0307), started by root by name
+        host.services.field-node = { package = fieldNode; manifest = ./hosts/server2/manifests/field-node.toml; };
+        host.services.field-peer = { package = fieldPeer; manifest = ./hosts/server2/manifests/field-peer.toml; };
       };
     in
     {
@@ -42,7 +53,8 @@
         ];
       };
 
-      packages.${system} = { theater = theaterPkg; root = rootWasm; root-client = rootClient; };
+      packages.${system} = { theater = theaterPkg; root = rootWasm; root-client = rootClient;
+                             field-node = fieldNode; field-peer = fieldPeer; };
 
       # the root actor's own test (test.sh under theater) is in colinrozzi/root's CI; here the VM test
       checks.${system}.server2 = import ./tests/server2.nix {
