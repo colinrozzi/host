@@ -93,12 +93,16 @@ in
         requires = [ "host-tls.service" ];
         restartTriggers = [ cfg.rootWasm cfg.rootManifest cfg.rootAllowlist ];
         serviceConfig = {
-          ExecStart = "${cfg.theater}/bin/theater spawn /etc/host/root/manifest.toml";
+          # the key handler's directory (theater:simple/keys, theater #277; --key-dir, #281): keys the
+          # host holds for actors that sign through it, never in any actor's filesystem path (lux).
+          # theater refuses it unless it is a real directory, mode 700, owned by the host user.
+          ExecStart = "${cfg.theater}/bin/theater spawn --key-dir /var/lib/host/keys /etc/host/root/manifest.toml";
           Restart = "always";
           RestartSec = 2;
           User = "host";
           Group = "host";
-          StateDirectory = "host";
+          StateDirectory = [ "host" "host/keys" ];
+          StateDirectoryMode = "0700";
           WorkingDirectory = "/var/lib/host";
           # theater's own state (THEATER_HOME, theater-store) under its state dir. It writes no log
           # files: the CLI logs to stdout only (theater-cli main.rs), so to the journal, which

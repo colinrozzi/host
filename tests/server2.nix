@@ -89,6 +89,31 @@ pkgs.testers.runNixOSTest {
             key = server.succeed("stat -c '%U %a' /var/lib/host/tls/key.pem").strip()
             assert key == "host 600", f"the TLS key is {key}"
 
+        with subtest("the key handler's directory: real, 700, the host user's, in no actor's path (lux)"):
+            assert "--key-dir /var/lib/host/keys" in server.succeed("systemctl show host-theater -p ExecStart"), "no --key-dir"
+            kd = server.succeed("stat -c '%F %a %U' /var/lib/host/keys").strip()
+            assert kd == "directory 700 host", f"the key dir is {kd}"
+            server.fail("test -L /var/lib/host/keys")
+            # what each actor's filesystem reaches, root's and each service's: its handler's path, or,
+            # under a restricting policy, the allowed paths within it (root's is "/" restricted to five)
+            import tomllib
+            files = server.succeed("ls /etc/host/root/manifest.toml /etc/host/manifests/*.toml 2>/dev/null || true").split()
+            def reaches(base, q):   # does path q (within base) contain or equal the key dir?
+                full = q if q.startswith("/") else base.rstrip("/") + "/" + q
+                full = full.rstrip("/") or "/"
+                return full == "/" or full == "/var/lib/host/keys" or "/var/lib/host/keys".startswith(full + "/") or full.startswith("/var/lib/host/keys/")
+            for f in files:
+                m = tomllib.loads(server.succeed(f"cat {f}"))
+                pol = m.get("permission_policy", {}).get("file_system", {})
+                for h in m.get("handler", []):
+                    if h.get("type") != "filesystem": continue
+                    base = h.get("path", "/")
+                    if pol.get("type") == "restrict":
+                        bad = [q for q in pol.get("config", {}).get("allowed_paths", []) if reaches(base, q)]
+                    else:
+                        bad = [base] if reaches(base, base) else []
+                    assert not bad, f"{f}: its filesystem reaches the key dir through {bad}"
+
         with subtest("the way in: TLS and a key, from the network (0298)"):
             pin = server.succeed("root fingerprint /var/lib/host/tls/cert.pem").strip()
             ask = f"root --host server --connect server:7900 --pin {pin}"
