@@ -95,24 +95,35 @@ pkgs.testers.runNixOSTest {
             assert kd == "directory 700 host", f"the key dir is {kd}"
             server.fail("test -L /var/lib/host/keys")
             # what each actor's filesystem reaches, root's and each service's: its handler's path, or,
-            # under a restricting policy, the allowed paths within it (root's is "/" restricted to five)
+            # under a restricting policy, its allowed paths. theater reads an allowed path relative to the
+            # handler's path even with a leading "/" (private's "/private" under /var/lib/theater-repl/fs),
+            # and policy is checked by path text too (field #74), so each entry is checked both ways:
+            # joined to the base, and on its own (lux)
             import tomllib
-            files = server.succeed("ls /etc/host/root/manifest.toml /etc/host/manifests/*.toml 2>/dev/null || true").split()
-            def reaches(base, q):   # does path q (within base) contain or equal the key dir?
-                full = q if q.startswith("/") else base.rstrip("/") + "/" + q
+            KD = "/var/lib/host/keys"
+            def covers(full):
                 full = full.rstrip("/") or "/"
-                return full == "/" or full == "/var/lib/host/keys" or "/var/lib/host/keys".startswith(full + "/") or full.startswith("/var/lib/host/keys/")
-            for f in files:
-                m = tomllib.loads(server.succeed(f"cat {f}"))
+                return full == "/" or full == KD or KD.startswith(full + "/") or full.startswith(KD + "/")
+            def bad_paths(m):
                 pol = m.get("permission_policy", {}).get("file_system", {})
+                out = []
                 for h in m.get("handler", []):
                     if h.get("type") != "filesystem": continue
                     base = h.get("path", "/")
                     if pol.get("type") == "restrict":
-                        bad = [q for q in pol.get("config", {}).get("allowed_paths", []) if reaches(base, q)]
-                    else:
-                        bad = [base] if reaches(base, base) else []
-                    assert not bad, f"{f}: its filesystem reaches the key dir through {bad}"
+                        for q in pol.get("config", {}).get("allowed_paths", []):
+                            if covers(base.rstrip("/") + "/" + q.lstrip("/")) or covers(q): out.append(q)
+                    elif covers(base):
+                        out.append(base)
+                return out
+            # the check itself must catch a child rooted in /var/lib/host that allows "/keys"
+            assert bad_paths({"handler": [{"type": "filesystem", "path": "/var/lib/host"}],
+                              "permission_policy": {"file_system": {"type": "restrict", "config": {"allowed_paths": ["/keys"]}}}}) == ["/keys"], "the check misses /keys under /var/lib/host"
+            assert bad_paths({"handler": [{"type": "filesystem", "path": "/var/lib/host"}]}) == ["/var/lib/host"], "the check misses an unrestricted /var/lib/host"
+            files = server.succeed("ls /etc/host/root/manifest.toml /etc/host/manifests/*.toml 2>/dev/null || true").split()
+            for f in files:
+                bad = bad_paths(tomllib.loads(server.succeed(f"cat {f}")))
+                assert not bad, f"{f}: its filesystem reaches the key dir through {bad}"
 
         with subtest("the way in: TLS and a key, from the network (0298)"):
             pin = server.succeed("root fingerprint /var/lib/host/tls/cert.pem").strip()
