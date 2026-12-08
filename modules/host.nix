@@ -15,6 +15,10 @@
 { config, lib, pkgs, ... }:
 let
   cfg = config.host;
+  # each service's read-only files (host.services.NAME.readOnly), installed as root ("+") before
+  # theater starts: root-owned, 0644
+  readOnlyInstalls = lib.concatLists (lib.mapAttrsToList (svc: v: lib.mapAttrsToList (f: src:
+    "+${pkgs.coreutils}/bin/install -D -m 0644 -o root -g root ${src} /var/lib/host/${svc}/${f}") v.readOnly) cfg.services);
 in
 {
   options.host = {
@@ -26,6 +30,12 @@ in
     rootAllowlist = lib.mkOption { type = lib.types.nullOr lib.types.path; default = null;
       description = "root's allowlist: NAME PUBKEY RIGHT... per line (colinrozzi/root README)"; };
     controlPort = lib.mkOption { type = lib.types.port; default = 7900; };
+    # A CA certificate for this name (0308, option A): issued and renewed by HTTP-01 on port 80
+    # (lego's own listener, only while it issues or renews), into /var/lib/acme/<name>, readable by
+    # the host group. Nothing uses it yet: root keeps its self-signed certificate until root, the
+    # gate, hosts and root's client move to CA + name in one step (after theater 0325; tova).
+    acmeDomain = lib.mkOption { type = lib.types.nullOr lib.types.str; default = null; };
+    acmeEmail = lib.mkOption { type = lib.types.nullOr lib.types.str; default = null; };
     # services root starts by name (0307): NAME -> { package = the wasm; manifest = its manifest,
     # package = "@PACKAGE@" }. Each wasm goes to /etc/host/packages/NAME.wasm and its manifest, with
     # that path filled in, to /etc/host/manifests/NAME.toml (root resolves a name there only); both
@@ -34,6 +44,9 @@ in
       type = lib.types.attrsOf (lib.types.submodule { options = {
         package = lib.mkOption { type = lib.types.path; };
         manifest = lib.mkOption { type = lib.types.path; };
+        # NAME -> a file the host installs at /var/lib/host/<service>/NAME before theater starts,
+        # root-owned and 0644: the service reads it and can't change it (its restrict, and the OS)
+        readOnly = lib.mkOption { type = lib.types.attrsOf lib.types.path; default = { }; };
       }; });
       default = { };
     };
@@ -112,6 +125,8 @@ in
           # host holds for actors that sign through it, never in any actor's filesystem path (lux).
           # theater refuses it unless it is a real directory, mode 700, owned by the host user.
           ExecStart = "${cfg.theater}/bin/theater spawn --key-dir /var/lib/host/keys /etc/host/root/manifest.toml";
+          # each service's read-only files (host.services.NAME.readOnly), installed as root ("+")
+          ExecStartPre = lib.mkIf (readOnlyInstalls != [ ]) readOnlyInstalls;
           Restart = "always";
           RestartSec = 2;
           User = "host";
@@ -152,6 +167,21 @@ in
           LogRateLimitBurst = 10000;
         };
       };
+    })
+    (lib.mkIf (cfg.acmeDomain != null) {
+      assertions = [{ assertion = cfg.acmeEmail != null; message = "host.acmeEmail: the ACME account's address"; }];
+      security.acme.acceptTerms = true;
+      security.acme.certs.${cfg.acmeDomain} = {
+        email = cfg.acmeEmail;
+        # HTTP-01 by lego's own listener: port 80 answers only while it issues or renews (tova,
+        # lux: no DNS token, which could take over the zone)
+        listenHTTP = ":80";
+        # readable by host-theater for the later switch; no actor's filesystem reaches it (the VM
+        # test's reaches() list)
+        group = "host";
+      };
+      # opened for ACME only; nothing else listens on 80 (colin approves this with the domain)
+      networking.firewall.allowedTCPPorts = [ 80 ];
     })
   ];
 }
