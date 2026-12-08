@@ -1,5 +1,5 @@
 # server2's field node (0307; PLAN step 2), started by root from /etc/host/manifests by name. Its code
-# is the package (field-node.wasm from the field repo's release v0.1.31, bundled against its package/field-node.toml: this
+# is the package (field-node.wasm from the field repo's release v0.1.34, bundled against its package/field-node.toml: this
 # manifest has the same handler types, filled in for server2). Every grant is stated
 # (root's README): its store under /var/lib/host/field-node; its door on loopback 7800 (the gate, 0308,
 # relays to it later); message-server for its door and forwarders (senders children); the runtime to
