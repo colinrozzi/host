@@ -1,4 +1,4 @@
-# server2's gate (0308; PLAN step 3): field-gate.wasm from the field repo's release, bundled against
+# server2's gate (0308; PLAN step 3): field-gate.wasm from the field repo's release v0.1.32, bundled against
 # its package/field-gate.toml, which this fills in for server2. TLS on 0.0.0.0:7443 with root's
 # certificate (theater requires a child's server_tls to be its spawner's; option A: a CA certificate
 # for server2.colinrozzi.com), the key challenge, and only the peers in gate-keys relayed to the

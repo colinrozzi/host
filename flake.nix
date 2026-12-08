@@ -7,10 +7,10 @@
     # theater at a main rev; flake.lock pins its rev and narHash, so the binary is the one this
     # source builds. It keeps its own nixpkgs, as its CI builds it.
     theater.url = "github:colinrozzi/theater/8ec7f5365f3f7de2f4d2a4f25a3ce8cb16de8d28";
-    # the root actor (colinrozzi/root, 0297), at release v0.3.0 (the 0307 grants, removed by 0310; autostart): pinned in flake.lock (rev and narHash),
+    # the root actor (colinrozzi/root, 0297), at release v0.4.0 (the 0307 and 0308 grants: colin, 12-07 21:04, root holds the ports; autostart): pinned in flake.lock (rev and narHash),
     # with its own lock, so the wasm is
     # the one that repo builds and releases (nix build github:colinrozzi/root/<rev>#root-wasm)
-    root.url = "github:colinrozzi/root/v0.3.0";
+    root.url = "github:colinrozzi/root/v0.4.0";
   };
 
   outputs = { self, nixpkgs, disko, theater, root, ... }:
@@ -33,6 +33,9 @@
       # and the peer fixes of v0.1.25-0.1.26 (transport never final, bounded retries and blobs)
       fieldPeer = pkgs.fetchurl { url = "${fieldRelease "v0.1.30"}/field-peer.wasm";
         sha256 = "11974a727df41a7addaa86d6b435412c4dc895b7826384f38f1a8a3ec5c4c5df"; };
+      # the gate (0308): its own release, by its published sha256
+      fieldGate = pkgs.fetchurl { url = "${fieldRelease "v0.1.32"}/field-gate.wasm";
+        sha256 = "001d358120893136a72ee30eb8b8bd57b4550a3450affc6f0df514139b331aa0"; };
       hostModule = {
         host.theater = theaterPkg;
         host.rootWasm = "${rootWasm}/root.wasm";
@@ -43,6 +46,10 @@
         # the field node and its peer (0307), started by root by name
         host.services.field-node = { package = fieldNode; manifest = ./hosts/server2/manifests/field-node.toml; };
         host.services.field-peer = { package = fieldPeer; manifest = ./hosts/server2/manifests/field-peer.toml; };
+        # the gate (0308): the peers it lets in, reviewed here, read-only to it. Its port 7443 stays
+        # closed in the firewall until colin opens it
+        host.services.field-gate = { package = fieldGate; manifest = ./hosts/server2/manifests/field-gate.toml;
+          readOnly."gate-keys" = ./hosts/server2/gate-keys; };
       };
     in
     {

@@ -134,6 +134,30 @@ let
     $TMPDIR/theater-repl bundle --manifest ${probeManifest "field-node" "field-peer"} $TMPDIR/probe src probe/probe.wisp
     cp $TMPDIR/probe.wasm $out/probe.wasm
   '';
+  # the client side of a node's gate (field gate.wisp, 0308): TLS, "hello", sign "field-gate <nonce>",
+  # "auth <name> <sig>". MODE: auth (then "head", printing the reply), silent (TLS, then nothing, held
+  # open), flood (auth, then pull requests it never reads, held open)
+  gateClient = pkgs.writeText "gate-client.py" ''
+    import socket, ssl, sys, time, nacl.signing
+    host, port, name, seed, mode = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4], sys.argv[5]
+    ctx = ssl.create_default_context(); ctx.check_hostname = False; ctx.verify_mode = ssl.CERT_NONE
+    s = ctx.wrap_socket(socket.create_connection((host, port), timeout=15), server_hostname=host)
+    if mode == "silent":
+        time.sleep(120); sys.exit(0)
+    f = s.makefile("rb")
+    s.sendall(b"hello\n")
+    line = f.readline().decode().split()
+    if len(line) != 2 or line[0] != "challenge": print("no challenge", line); sys.exit(1)
+    k = nacl.signing.SigningKey(bytes.fromhex(seed))
+    s.sendall(f"auth {name} {k.sign(('field-gate ' + line[1]).encode()).signature.hex()}\n".encode())
+    ok = f.readline()
+    if ok != b"ok\n": print("refused", ok); sys.exit(1)
+    if mode == "flood":
+        for _ in range(300): s.sendall(b"pull -\n")
+        time.sleep(120); sys.exit(0)
+    s.sendall(b"head\n")
+    print(f.readline().decode().strip())
+  '';
 in
 pkgs.testers.runNixOSTest {
   name = "server2";
@@ -148,9 +172,11 @@ pkgs.testers.runNixOSTest {
     # python3 with PyNaCl: fieldCheck signs its event in the VM (the driver stays stock)
     environment.systemPackages = [ pkgs.netcat-openbsd (pkgs.python3.withPackages (p: [ p.pynacl ])) rootClient ];
     virtualisation.memorySize = 1024;
+    # the gate's port, open here for the client; server2's own config keeps it closed until colin opens it
+    networking.firewall.allowedTCPPorts = [ 7443 ];
   };
   nodes.client = { ... }: {
-    environment.systemPackages = [ pkgs.netcat-openbsd rootClient ];
+    environment.systemPackages = [ pkgs.netcat-openbsd rootClient (pkgs.python3.withPackages (p: [ p.pynacl ])) ];
   };
   testScript = ''
     has_root = ${if hasRoot then "True" else "False"}
@@ -158,9 +184,10 @@ pkgs.testers.runNixOSTest {
     server.wait_for_unit("multi-user.target")
     server.wait_for_unit("sshd.service")
     if has_root:
-        # root's autostarts settle first (each child compiles its wasm), so later subtests run on a
-        # steady server
-        server.wait_until_succeeds("journalctl -u host-theater --no-pager | grep -q 'autostart field-peer -> '", timeout=120)
+        # root's autostarts settle first (each child compiles its wasm; a login racing them stalled
+        # the driver), so later subtests run on a steady server
+        # root listens only after all its autostarts (node, peer, gate), so wait for that line
+        server.wait_until_succeeds("journalctl -u host-theater --no-pager | grep -q 'root: listening on'", timeout=180)
     client.wait_for_unit("multi-user.target")
 
     with subtest("ssh: keys only, root by key"):
@@ -218,10 +245,11 @@ pkgs.testers.runNixOSTest {
             # and policy is checked by path text too (field #74), so each entry is checked both ways:
             # joined to the base, and on its own (lux)
             import tomllib
-            KD = "/var/lib/host/keys"
+            # the key dir, and the acme certificates' (0308, lux): no actor's filesystem reaches either
+            KDS = ["/var/lib/host/keys", "/var/lib/acme"]
             def covers(full):
                 full = full.rstrip("/") or "/"
-                return full == "/" or full == KD or KD.startswith(full + "/") or full.startswith(KD + "/")
+                return any(full == "/" or full == KD or KD.startswith(full + "/") or full.startswith(KD + "/") for KD in KDS)
             def bad_paths(m):
                 pol = m.get("permission_policy", {}).get("file_system", {})
                 out = []
@@ -241,7 +269,7 @@ pkgs.testers.runNixOSTest {
             files = server.succeed("ls /etc/host/root/manifest.toml /etc/host/manifests/*.toml 2>/dev/null || true").split()
             for f in files:
                 bad = bad_paths(tomllib.loads(server.succeed(f"cat {f}")))
-                assert not bad, f"{f}: its filesystem reaches the key dir through {bad}"
+                assert not bad, f"{f}: its filesystem reaches the key dir or /var/lib/acme through {bad}"
 
         with subtest("the way in: TLS and a key, from the network (0298)"):
             pin = server.succeed("root fingerprint /var/lib/host/tls/cert.pem").strip()
@@ -308,5 +336,33 @@ pkgs.testers.runNixOSTest {
                 server.fail("test -e /etc/probe")
             # root started the peer too (server3's gate is out of the VM's reach, so it only tries)
             server.succeed("journalctl -u host-theater --no-pager | grep -q 'autostart field-peer -> ok'")
+
+    if has_root:
+        with subtest("the gate (0308): listed keys in, others out, and neither a silent client nor a slow reader holds it"):
+            server.wait_until_succeeds("journalctl -u host-theater --no-pager | grep -q 'autostart field-gate -> ok'", timeout=120)
+            server.wait_for_open_port(7443)
+            # gate-keys as installed: root's, 0644, the reviewed file; the gate reads it and can't write it
+            assert server.succeed("stat -c '%U %a' /var/lib/host/field-gate/gate-keys").strip() == "root 644"
+            # a test peer's key, in place of the reviewed list (root may; the gate reads it on every hello)
+            seed = "11" * 32
+            pub = server.succeed(f"python3 -c 'import nacl.signing; print(nacl.signing.SigningKey(bytes.fromhex(\"{seed}\")).verify_key.encode().hex())'").strip()
+            server.succeed(f"echo 'vmpeer {pub}' > /var/lib/host/field-gate/gate-keys")
+            gc = "python3 ${gateClient} server 7443"
+            out = client.succeed(f"{gc} vmpeer {seed} auth")
+            assert out.strip().startswith("ok 64"), f"a listed key didn't get through to the node: {out!r}"
+            client.fail(f"{gc} stranger {seed} auth")
+            client.fail(f"{gc} vmpeer {'22' * 32} auth")
+            # a client that never speaks after TLS mustn't hold the gate for others
+            client.execute(f"{gc} vmpeer {seed} silent >/dev/null 2>&1 &")
+            out = client.succeed(f"timeout 15 {gc} vmpeer {seed} auth")
+            assert out.strip().startswith("ok 64"), f"a silent client held the gate: {out!r}"
+            # nor one that floods pulls it never reads (#102's 5 s write bound)
+            client.execute(f"{gc} vmpeer {seed} flood >/dev/null 2>&1 &")
+            server.sleep(2)
+            out = client.succeed(f"timeout 20 {gc} vmpeer {seed} auth")
+            assert out.strip().startswith("ok 64"), f"a slow reader held the gate: {out!r}"
+            # the gate wrote only under its state dir
+            server.succeed("test -d /var/lib/host/field-gate/gate")
+            assert server.succeed("find /var/lib/host/field-gate -maxdepth 1 -newer /var/lib/host/field-gate/gate-keys -not -name gate").strip() == "", "the gate wrote outside gate/"
   '';
 }

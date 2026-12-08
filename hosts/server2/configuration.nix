@@ -21,4 +21,10 @@
   networking.usePredictableInterfaceNames = false;
   networking.useDHCP = false;
   networking.interfaces.eth0.useDHCP = true;
+
+  # a CA certificate for server2.colinrozzi.com (0308, option A), issued and renewed by HTTP-01 on
+  # port 80 (colin's OK, 12-07): nothing uses it yet; root, the gate, hosts and root's client move to
+  # it in one step after theater 0325. The contact is colin's choice, for now (12-07)
+  host.acmeDomain = "server2.colinrozzi.com";
+  host.acmeEmail = "colinrozzi@gmail.com";
 }
