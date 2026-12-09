@@ -31,6 +31,29 @@ let
   '';
 in
 let
+  # in the server VM: a blob of every byte value (not UTF-8) put into the field node, which must keep
+  # it, answer its name, read it back byte for byte, and still answer head (0334: v0.1.34's compiled
+  # store died on such a blob); prints "ok" or why not
+  blobCheck = pkgs.writeText "blob-check.py" ''
+    import hashlib, socket, sys
+    def req(data):
+        c = socket.create_connection(("127.0.0.1", 7800), timeout=10); c.sendall(data)
+        out = b""; c.settimeout(3)
+        try:
+            while True:
+                d = c.recv(65536)
+                if not d: break
+                out += d
+        except socket.timeout: pass
+        c.close(); return out
+    data = bytes(range(256)) * 4; h = hashlib.sha256(data).hexdigest()
+    r = req(f"put-blob {h} {len(data)}\n".encode() + data)
+    if r != b"ok 64\n" + h.encode(): sys.exit(f"put-blob: {r[:200]!r}")
+    if not req(b"head\n").startswith(b"ok "): sys.exit("head after the blob: no answer")
+    r = req(f"blob {h}\n".encode())
+    if r != f"ok {len(data)}\n".encode() + data: sys.exit(f"blob: {r[:80]!r} ({len(r)} bytes)")
+    print("ok")
+  '';
   # in the server VM: an author key of its own signs an event, the field node on loopback admits it,
   # and a pull from the start returns it; prints "ok" or why not
   fieldCheck = pkgs.writeText "field-check.py" ''
@@ -172,6 +195,8 @@ pkgs.testers.runNixOSTest {
     # python3 with PyNaCl: fieldCheck signs its event in the VM (the driver stays stock)
     environment.systemPackages = [ pkgs.netcat-openbsd (pkgs.python3.withPackages (p: [ p.pynacl ])) rootClient pkgs.openssl ];
     virtualisation.memorySize = 1024;
+    # field's node keeps a blob only with 1 GiB free (server.wisp MIN-FREE); the default disk is 1 GiB
+    virtualisation.diskSize = 3072;
     # the gate's port, open here for the client; server2's own config keeps it closed until colin opens it
     networking.firewall.allowedTCPPorts = [ 7443 ];
     # serving the ACME certificate (0325): the VM can't reach Let's Encrypt, so acme's placeholder
@@ -339,6 +364,9 @@ pkgs.testers.runNixOSTest {
                 assert got == want, f"probe in {own}'s place: {got}"
                 server.fail(f"test -e /var/lib/host/{other}/probe")
                 server.fail("test -e /etc/probe")
+            # a blob that isn't UTF-8 is kept and the node stays up (0334)
+            status, out = server.execute("python3 ${blobCheck} 2>&1")
+            assert out.strip() == "ok", out
             # root started the peer too (server3's gate is out of the VM's reach, so it only tries)
             server.succeed("journalctl -u host-theater --no-pager | grep -q 'autostart field-peer -> ok'")
 
