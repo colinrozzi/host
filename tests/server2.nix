@@ -170,10 +170,15 @@ pkgs.testers.runNixOSTest {
     host.services.probe-node = { package = "${probePackage}/probe.wasm"; manifest = probeManifest "field-node" "field-peer"; };
     host.services.probe-peer = { package = "${probePackage}/probe.wasm"; manifest = probeManifest "field-peer" "field-node"; };
     # python3 with PyNaCl: fieldCheck signs its event in the VM (the driver stays stock)
-    environment.systemPackages = [ pkgs.netcat-openbsd (pkgs.python3.withPackages (p: [ p.pynacl ])) rootClient ];
+    environment.systemPackages = [ pkgs.netcat-openbsd (pkgs.python3.withPackages (p: [ p.pynacl ])) rootClient pkgs.openssl ];
     virtualisation.memorySize = 1024;
     # the gate's port, open here for the client; server2's own config keeps it closed until colin opens it
     networking.firewall.allowedTCPPorts = [ 7443 ];
+    # serving the ACME certificate (0325): the VM can't reach Let's Encrypt, so acme's placeholder
+    # (a self-signed certificate it writes before the first issue) stands in for it
+    host.acmeDomain = "server2.test";
+    host.acmeEmail = "vm@server2.test";
+    host.acmeServe = true;
   };
   nodes.client = { ... }: {
     environment.systemPackages = [ pkgs.netcat-openbsd rootClient (pkgs.python3.withPackages (p: [ p.pynacl ])) ];
@@ -364,5 +369,16 @@ pkgs.testers.runNixOSTest {
             # the gate wrote only under its state dir
             server.succeed("test -d /var/lib/host/field-gate/gate")
             assert server.succeed("find /var/lib/host/field-gate -maxdepth 1 -newer /var/lib/host/field-gate/gate-keys -not -name gate").strip() == "", "the gate wrote outside gate/"
+
+    if has_root:
+        with subtest("root serves the ACME certificate (0325)"):
+            # what root presents is acme's certificate for the domain, byte for byte, and the gate's too
+            server.succeed("cmp /var/lib/host/tls/cert.pem /var/lib/acme/server2.test/fullchain.pem")
+            server.succeed("cmp /var/lib/host/tls/key.pem /var/lib/acme/server2.test/key.pem")
+            served = server.succeed("echo | timeout 5 openssl s_client -connect 127.0.0.1:7900 2>/dev/null | openssl x509 -outform DER | sha256sum").split()[0]
+            want = server.succeed("openssl x509 -in /var/lib/acme/server2.test/cert.pem -outform DER | sha256sum").split()[0]
+            assert served == want, f"root serves {served}, acme's is {want}"
+            # the key root serves stays the host user's alone
+            assert server.succeed("stat -c '%U %a' /var/lib/host/tls/key.pem").strip() == "host 600"
   '';
 }
