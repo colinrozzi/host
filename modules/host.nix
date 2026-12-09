@@ -36,6 +36,12 @@ in
     # gate, hosts and root's client move to CA + name in one step (after theater 0325; tova).
     acmeDomain = lib.mkOption { type = lib.types.nullOr lib.types.str; default = null; };
     acmeEmail = lib.mkOption { type = lib.types.nullOr lib.types.str; default = null; };
+    # Serve that certificate (the one-step switch after theater 0325, tova): host-tls copies it into
+    # /var/lib/host/tls, root's server_tls, which the gate serves too (theater requires a child's to
+    # be its spawner's), and each renewal is copied and restarts host-theater, so every service
+    # restarts about every 60 days (a known cost until theater can reload a certificate). Off: root's
+    # self-signed certificate, as before. Hosts and root's client must verify by CA + name first.
+    acmeServe = lib.mkOption { type = lib.types.bool; default = false; };
     # services root starts by name (0307): NAME -> { package = the wasm; manifest = its manifest,
     # package = "@PACKAGE@" }. Each wasm goes to /etc/host/packages/NAME.wasm and its manifest, with
     # that path filled in, to /etc/host/manifests/NAME.toml (root resolves a name there only); both
@@ -92,6 +98,9 @@ in
         description = "root's TLS certificate, made once (0298)";
         wantedBy = [ "host-theater.service" ];
         before = [ "host-theater.service" ];
+        # serving the CA certificate: after acme has at least its placeholder (and its first issue)
+        after = lib.mkIf (cfg.acmeDomain != null && cfg.acmeServe) [ "acme-${cfg.acmeDomain}.service" "acme-selfsigned-${cfg.acmeDomain}.service" ];
+        wants = lib.mkIf (cfg.acmeDomain != null && cfg.acmeServe) [ "acme-selfsigned-${cfg.acmeDomain}.service" ];
         path = [ pkgs.openssl ];
         serviceConfig = {
           Type = "oneshot";
@@ -103,6 +112,14 @@ in
         };
         script = ''
           d=/var/lib/host/tls
+'' + lib.optionalString (cfg.acmeDomain != null && cfg.acmeServe) ''
+          # the CA certificate once acme has one (each renewal is copied by acme's postRun)
+          a=/var/lib/acme/${cfg.acmeDomain}
+          if [ -s $a/fullchain.pem ] && [ -s $a/key.pem ]; then
+            mkdir -p $d; cat $a/key.pem > $d/key.pem.new; cat $a/fullchain.pem > $d/cert.pem.new
+            mv $d/key.pem.new $d/key.pem; mv $d/cert.pem.new $d/cert.pem
+          fi
+'' + ''
           if [ ! -s $d/key.pem ] || [ ! -s $d/cert.pem ]; then
             mkdir -p $d
             openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 36500 \
@@ -179,6 +196,12 @@ in
         # readable by host-theater for the later switch; no actor's filesystem reaches it (the VM
         # test's reaches() list)
         group = "host";
+        # served (acmeServe): a renewal is copied to root's paths, then host-theater restarts
+        postRun = lib.mkIf cfg.acmeServe ''
+          install -D -m 0600 -o host -g host key.pem /var/lib/host/tls/key.pem
+          install -D -m 0644 -o host -g host fullchain.pem /var/lib/host/tls/cert.pem
+          systemctl try-restart host-theater.service
+        '';
       };
       # opened for ACME only; nothing else listens on 80 (colin approves this with the domain)
       networking.firewall.allowedTCPPorts = [ 80 ];
