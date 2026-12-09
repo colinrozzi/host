@@ -26,10 +26,12 @@
       # downloaded by its published sha256 (the release workflow builds them reproducibly; anyone can
       # check with nix build github:colinrozzi/field/<tag>#packages)
       fieldRelease = tag: "https://github.com/colinrozzi/field/releases/download/${tag}";
-      # v0.1.34: store compiled into the node (0331: admit 59.9 -> 31.4 ms, pull 322 -> 104 ms), with
-      # v0.1.31's seen scope field/seen/<store> and v0.1.24's bounded forwarder pumps
-      fieldNode = pkgs.fetchurl { url = "${fieldRelease "v0.1.34"}/field-node.wasm";
-        sha256 = "f29f0534f2c8a9c4481f24350fe915b2676f1bac0a8758f5c7a99a75179a51d4"; };
+      # v0.1.31, interpreted: seen events scoped field/seen/<store>, not a path (#106); a forwarder
+      # pumps bounded pages and recovers a pump cut short (0313). Back from v0.1.34's compiled store
+      # (12-09, 0334: compiled Wisp traps on a non-UTF-8 string, so a binary blob kills the node);
+      # compiled goes back on after wisp's fix. v0.1.32-34 changed no wire or store format.
+      fieldNode = pkgs.fetchurl { url = "${fieldRelease "v0.1.31"}/field-node.wasm";
+        sha256 = "0a36df45a07ab73f56d4ff4a02a77bd3c656562bd42e4be0787fffd66a464a35"; };
       # v0.1.30: resubscribes after a stream closes or is silent 35 s (#105, #107), logs each direction's state,
       # and the peer fixes of v0.1.25-0.1.26 (transport never final, bounded retries and blobs)
       fieldPeer = pkgs.fetchurl { url = "${fieldRelease "v0.1.30"}/field-peer.wasm";
