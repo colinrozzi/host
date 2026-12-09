@@ -8,10 +8,10 @@
     # source builds. It keeps its own nixpkgs, as its CI builds it.
     # main 82a4106: #284 (a timed-out send closes the socket), #285, #286 (peer-cert-sha256, 0325)
     theater.url = "github:colinrozzi/theater/82a410697ff0eadd7973e90a47d009e931a4add6";
-    # the root actor (colinrozzi/root, 0297), at release v0.4.0 (the 0307 and 0308 grants: colin, 12-07 21:04, root holds the ports; autostart): pinned in flake.lock (rev and narHash),
+    # the root actor (colinrozzi/root, 0297), at release v0.4.1 (the 0307 and 0308 grants: colin, 12-07 21:04, root holds the ports; autostart; client 0.3.0 verifies by CA + name, 0325): pinned in flake.lock (rev and narHash),
     # with its own lock, so the wasm is
     # the one that repo builds and releases (nix build github:colinrozzi/root/<rev>#root-wasm)
-    root.url = "github:colinrozzi/root/v0.4.0";
+    root.url = "github:colinrozzi/root/v0.4.1";
   };
 
   outputs = { self, nixpkgs, disko, theater, root, ... }:
