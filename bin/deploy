@@ -12,8 +12,9 @@
 # through root's way in (stop, start; new ones start, gone ones stop), then prints the generation
 # before and after, whether host-theater restarted, and the root actor's
 # answer to status, asked the way anyone asks it (0298): root's client from this flake, over TLS to
-# HOST:7900, pinning the certificate whose sha256 it reads over ssh (ssh vouches for it), signing as
-# the desktop key (ROOT_KEY, default ~/.config/root/desktop.key; ROOT_AS, default desktop). A
+# HOST:7900, verifying root's certificate by the public CAs for host.acmeDomain when the host serves
+# its ACME certificate (host.acmeServe, 0325), else pinning the certificate whose sha256 it reads
+# over ssh (ssh vouches for it); signing as the desktop key (ROOT_KEY, default ~/.config/root/desktop.key; ROOT_AS, default desktop). A
 # rollback needs no clean tree: it goes back to what ran before, whatever this checkout holds.
 #
 # With --as NAME it posts the deploy in the field's host conversation (who, commit, generation,
@@ -26,7 +27,7 @@ while [ $# -gt 0 ]; do
   case $1 in
     --as) as=${2:?--as NAME}; shift ;;
     --rollback) rollback=1 ;;
-    -h|--help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) echo "deploy: unknown option $1"; exit 2 ;;
     *) host=$1 ;;
   esac
@@ -42,12 +43,17 @@ gen() { on 'readlink /nix/var/nix/profiles/system'; }
 inv() { on 'systemctl show host-theater -p InvocationID --value'; }
 # one request to the root actor, asked the way anyone asks it (0298): root's client over TLS
 rootc() {
-  local client pin addr
+  local client tls pin addr
   client=$(nix build --no-link --print-out-paths .#root-client)/bin/root || { echo "no root client"; return; }
-  pin=$(on 'cat /var/lib/host/tls/cert.pem' | "$client" fingerprint /dev/stdin) || { echo "no certificate on $host"; return; }
+  if [ "$(nix eval --raw ".#nixosConfigurations.$host.config.host.acmeServe" --apply 'b: if b then "1" else ""')" = 1 ]; then
+    tls=(--ca public --server-name "$(nix eval --raw ".#nixosConfigurations.$host.config.host.acmeDomain")")
+  else
+    pin=$(on 'cat /var/lib/host/tls/cert.pem' | "$client" fingerprint /dev/stdin) || { echo "no certificate on $host"; return; }
+    tls=(--pin "$pin")
+  fi
   addr=$(ssh -G "$host" | awk '/^hostname /{print $2; exit}')
   [[ $addr == *:* ]] && addr="[$addr]"
-  "$client" --host "$host" --connect "$addr:7900" --pin "$pin" \
+  "$client" --host "$host" --connect "$addr:7900" "${tls[@]}" \
     --key "${ROOT_KEY:-$HOME/.config/root/desktop.key}" --as "${ROOT_AS:-desktop}" "$@" 2>&1 || true
 }
 status() { rootc status; }
