@@ -47,10 +47,12 @@
         # the field node and its peer (0307), started by root by name
         host.services.field-node = { package = fieldNode; manifest = ./hosts/server2/manifests/field-node.toml; };
         host.services.field-peer = { package = fieldPeer; manifest = ./hosts/server2/manifests/field-peer.toml; };
-        # the gate (0308): the peers it lets in, reviewed here, read-only to it. Its port 7443 stays
-        # closed in the firewall until colin opens it
+        # the gate (0308): the peers it lets in, reviewed here, read-only to it. Its port 7443 is
+        # open (colin's go, 12-08, after server2's Let's Encrypt certificate, 0325): a peer
+        # verifies it by CA for server2.colinrozzi.com, and only gate-keys' peers get in
         host.services.field-gate = { package = fieldGate; manifest = ./hosts/server2/manifests/field-gate.toml;
           readOnly."gate-keys" = ./hosts/server2/gate-keys; };
+        networking.firewall.allowedTCPPorts = [ 7443 ];
       };
     in
     {
