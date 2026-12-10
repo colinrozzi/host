@@ -56,8 +56,9 @@ root.wasm and its manifest.toml in /etc/host/root, and runs it with
   gate's gate-keys) live root-owned in /etc/host/readonly/NAME and are
   bind-mounted read-only at /var/lib/host/NAME/FILE in host-theater's
   namespace (0345). Root never writes into the host user's tree beyond an
-  empty mount point, made without following a symlink; a symlinked service
-  directory fails the start. To change one on a running host for a test, write
+  empty mount point (and, for a NAME like `gate/gate-keys`, its missing
+  directories, given to the host user), walked to one checked name at a time:
+  a symlinked directory anywhere on the way fails the start. To change one on a running host for a test, write
   the /etc copy (the same inode is bound); a rebuild restarts the unit.
 - **Reaching it** (0298): root's one listener, 7900, is TLS only, and every
   connection signs a challenge with a key in `keys/allowlist` and gets only

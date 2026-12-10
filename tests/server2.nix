@@ -192,6 +192,8 @@ pkgs.testers.runNixOSTest {
     # the fence probes, each in a service's place (same root, same restrict text); started by name
     host.services.probe-node = { package = "${probePackage}/probe.wasm"; manifest = probeManifest "field-node" "field-peer"; };
     host.services.probe-peer = { package = "${probePackage}/probe.wasm"; manifest = probeManifest "field-peer" "field-node"; };
+    # a readOnly NAME with directories in it (0345): its mount point is walked to, one checked name at a time
+    host.services.probe-node.readOnly."ro/sub/probe-ro" = pkgs.writeText "probe-ro" "probe\n";
     # python3 with PyNaCl: fieldCheck signs its event in the VM (the driver stays stock)
     environment.systemPackages = [ pkgs.netcat-openbsd (pkgs.python3.withPackages (p: [ p.pynacl ])) rootClient pkgs.openssl ];
     virtualisation.memorySize = 1024;
@@ -435,6 +437,22 @@ pkgs.testers.runNixOSTest {
             server.succeed("systemctl reset-failed host-theater.service; systemctl start host-theater.service")
             server.wait_for_open_port(7443)
             server.succeed(f"{in_theater} cmp {GK} {GK_RO}")
+            # a NAME with directories in it: they're made for the host user, the file bound at the end
+            PR = "/var/lib/host/probe-node/ro/sub/probe-ro"
+            server.succeed(f"{in_theater} cmp {PR} /etc/host/readonly/probe-node/ro/sub/probe-ro")
+            assert server.succeed("stat -c '%U %a' /var/lib/host/probe-node/ro /var/lib/host/probe-node/ro/sub").split() == ["host", "700", "host", "700"]
+            # a symlinked subdirectory, to a root dir and to a missing one: refused, nothing made through it
+            server.succeed("mkdir -p /etc/planted-dir")
+            for target in ("/etc/planted-dir", "/etc/planted-missing"):
+                server.succeed("systemctl stop host-theater.service")
+                server.succeed(f"runuser -u host -- sh -c 'rm -f {PR} && rmdir /var/lib/host/probe-node/ro/sub && ln -s {target} /var/lib/host/probe-node/ro/sub'")
+                server.execute("systemctl start host-theater.service")
+                server.fail("test -e /etc/planted-dir/probe-ro")
+                server.fail("test -e /etc/planted-missing")
+                server.succeed("systemctl stop host-theater.service; rm /var/lib/host/probe-node/ro/sub")
+                server.succeed("systemctl reset-failed host-theater.service; systemctl start host-theater.service")
+                server.wait_for_open_port(7443)
+                server.succeed(f"{in_theater} cmp {PR} /etc/host/readonly/probe-node/ro/sub/probe-ro")
 
     if has_root:
         with subtest("root serves the ACME certificate (0325)"):

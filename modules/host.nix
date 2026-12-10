@@ -20,21 +20,35 @@ let
   # /var/lib/host/<service>/NAME in host-theater's namespace, so root never writes them through a
   # path the host user controls, and theater can't replace them (a mount point can't be unlinked)
   readOnlyFiles = lib.concatLists (lib.mapAttrsToList (svc: v: lib.mapAttrsToList (f: src:
-    { inherit svc f src; }) v.readOnly) cfg.services);
-  # the mount points, made by root ("+") before theater starts: each service dir must be a real
-  # directory (cd -P, then its physical path is checked; a symlink on the way is refused and the
-  # start fails), and whatever is at NAME is unlinked (rm never follows it) and an empty file made
-  # with O_EXCL (noclobber), which never follows a symlink either. Relative to the checked
-  # directory, so a later swap of the path can't redirect it.
+    { inherit svc f src; dirs = lib.init (lib.splitString "/" f); base = baseNameOf f; }) v.readOnly) cfg.services);
+  # the mount points, made by root ("+") before theater starts. It walks from /var/lib/host to the
+  # file's own directory one name at a time (a NAME may have directories in it, e.g. gate/gate-keys):
+  # each step is cd -P and a check of pwd -P against the path it must be, so a symlink anywhere on
+  # the way is refused and the start fails before anything is made through it. A missing directory
+  # is made there (mkdir never follows a symlink) and given to the host user, as its state dir
+  # would be. Then whatever is at the base name is unlinked (rm never follows it) and an empty file
+  # made with O_EXCL (noclobber), which never follows a symlink either. All relative to the checked
+  # directory, so a later swap of the path can't redirect it (lux, 0345).
   readOnlyMountPoints = pkgs.writeShellScript "host-readonly-mount-points" (''
     set -eu -o noclobber
+    # step NAME WANT: into NAME (made if missing), which must physically be WANT
+    step() {
+      if [ ! -e "$1" ] && [ ! -L "$1" ]; then
+        ${pkgs.coreutils}/bin/mkdir -m 0700 -- "$1"
+        cd -P -- "$1"; [ "$(pwd -P)" = "$2" ] || { echo "refused: $2 is not a real directory" >&2; exit 1; }
+        ${pkgs.coreutils}/bin/chown host:host .
+      else
+        cd -P -- "$1"; [ "$(pwd -P)" = "$2" ] || { echo "refused: $2 is not a real directory" >&2; exit 1; }
+      fi
+    }
 '' + lib.concatMapStrings (r: ''
-    cd -P /var/lib/host/${r.svc}
-    if [ "$(pwd -P)" != /var/lib/host/${r.svc} ]; then
-      echo "refused: /var/lib/host/${r.svc} is not a real directory" >&2; exit 1
-    fi
-    ${pkgs.coreutils}/bin/rm -f -- ${lib.escapeShellArg r.f}
-    : > ${lib.escapeShellArg r.f}
+    cd /var/lib/host
+    step ${r.svc} /var/lib/host/${r.svc}
+'' + lib.concatImapStrings (i: d: ''
+    step ${d} /var/lib/host/${r.svc}/${lib.concatStringsSep "/" (lib.take i r.dirs)}
+'') r.dirs + ''
+    ${pkgs.coreutils}/bin/rm -f -- ${r.base}
+    : > ${r.base}
 '') readOnlyFiles);
 in
 {
@@ -78,6 +92,12 @@ in
 
   config = lib.mkMerge [
     {
+      # a readOnly NAME is relative names only, so the mount-point walk has every directory to check
+      assertions = map (r: {
+        assertion = lib.all (c: builtins.match "[A-Za-z0-9_][A-Za-z0-9._-]*" c != null) (lib.splitString "/" r.f)
+          && builtins.match "[A-Za-z0-9_][A-Za-z0-9._-]*" r.svc != null;
+        message = "host.services.${r.svc}.readOnly.\"${r.f}\": a relative path of plain names (no /, ., .. or empty parts)";
+      }) readOnlyFiles;
       users.groups.host = { };
       users.users.host = { isSystemUser = true; group = "host"; home = "/var/lib/host"; };
       # services' manifests: root's, read-only to the host user (the root actor reads them)
