@@ -276,6 +276,9 @@ pkgs.testers.runNixOSTest {
             props = server.succeed("systemctl show host-theater -p User -p NoNewPrivileges -p ProtectSystem -p ProtectHome -p PrivateTmp")
             for want in ("User=host", "NoNewPrivileges=yes", "ProtectSystem=strict", "ProtectHome=yes", "PrivateTmp=yes"):
                 assert want in props, props
+            # the running process's soft limit, not just the unit's (0340: 1024 ran out)
+            nofile = server.succeed("grep 'open files' /proc/$(systemctl show -p MainPID --value host-theater)/limits").split()
+            assert nofile[3:5] == ["65536", "65536"], nofile
             # the TLS key root serves is acme's (0346), bound read-only in theater's namespace
             key = server.succeed(f"{in_theater} stat -c '%U %G %a' /var/lib/host/tls/key.pem").strip()
             assert key == "acme host 640", f"the TLS key is {key}"
