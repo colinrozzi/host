@@ -276,8 +276,9 @@ pkgs.testers.runNixOSTest {
             props = server.succeed("systemctl show host-theater -p User -p NoNewPrivileges -p ProtectSystem -p ProtectHome -p PrivateTmp")
             for want in ("User=host", "NoNewPrivileges=yes", "ProtectSystem=strict", "ProtectHome=yes", "PrivateTmp=yes"):
                 assert want in props, props
-            key = server.succeed("stat -c '%U %a' /var/lib/host/tls/key.pem").strip()
-            assert key == "host 600", f"the TLS key is {key}"
+            # the TLS key root serves is acme's (0346), bound read-only in theater's namespace
+            key = server.succeed(f"{in_theater} stat -c '%U %G %a' /var/lib/host/tls/key.pem").strip()
+            assert key == "acme host 640", f"the TLS key is {key}"
 
         with subtest("the key handler's directory: real, 700, the host user's, in no actor's path (lux)"):
             assert "--key-dir /var/lib/host/keys" in server.succeed("systemctl show host-theater -p ExecStart"), "no --key-dir"
@@ -317,7 +318,7 @@ pkgs.testers.runNixOSTest {
                 assert not bad, f"{f}: its filesystem reaches the key dir or /var/lib/acme through {bad}"
 
         with subtest("the way in: TLS and a key, from the network (0298)"):
-            pin = server.succeed("root fingerprint /var/lib/host/tls/cert.pem").strip()
+            pin = server.succeed(f"{in_theater} root fingerprint /var/lib/host/tls/cert.pem").strip()
             ask = f"root --host server --connect server:7900 --pin {pin}"
             out = client.succeed(f"{ask} --key ${testKeys}/vmread.key --as vmread status")
             # all of it, disk too: df runs under the hardened unit
@@ -371,7 +372,7 @@ pkgs.testers.runNixOSTest {
             server.succeed("test -d /var/lib/host/field-node/node/events")
             # lux: with the root at "/", the restrict is the only fence; a probe in each service's
             # place may write its own directory and touch nothing else
-            pin = server.succeed("root fingerprint /var/lib/host/tls/cert.pem").strip()
+            pin = server.succeed(f"{in_theater} root fingerprint /var/lib/host/tls/cert.pem").strip()
             ask = f"root --host server --connect server:7900 --pin {pin} --key ${testKeys}/vmop.key --as vmop"
             for own, other in (("field-node/node", "field-node/peer"), ("field-node/peer", "field-node/node")):
                 out = client.succeed(f"{ask} start probe-{own.split('/')[1]}")
@@ -464,7 +465,7 @@ pkgs.testers.runNixOSTest {
 
     if has_root:
         with subtest("stopping the entry stops its children; started again, it serves the same store (0343)"):
-            pin = server.succeed("root fingerprint /var/lib/host/tls/cert.pem").strip()
+            pin = server.succeed(f"{in_theater} root fingerprint /var/lib/host/tls/cert.pem").strip()
             ask = f"root --host server --connect server:7900 --pin {pin} --key ${testKeys}/vmop.key --as vmop"
             head = server.succeed("printf 'head\n' | nc -q 2 -w 5 127.0.0.1 7800")
             assert head.startswith("ok "), head
@@ -542,13 +543,64 @@ pkgs.testers.runNixOSTest {
 
     if has_root:
         with subtest("root serves the ACME certificate (0325)"):
-            # what root presents is acme's certificate for the domain, byte for byte, and the gate's too
-            server.succeed("cmp /var/lib/host/tls/cert.pem /var/lib/acme/server2.test/fullchain.pem")
-            server.succeed("cmp /var/lib/host/tls/key.pem /var/lib/acme/server2.test/key.pem")
-            served = server.succeed("echo | timeout 5 openssl s_client -connect 127.0.0.1:7900 2>/dev/null | openssl x509 -outform DER | sha256sum").split()[0]
-            want = server.succeed("openssl x509 -in /var/lib/acme/server2.test/cert.pem -outform DER | sha256sum").split()[0]
-            assert served == want, f"root serves {served}, acme's is {want}"
-            # the key root serves stays the host user's alone
-            assert server.succeed("stat -c '%U %a' /var/lib/host/tls/key.pem").strip() == "host 600"
+            # what root presents is acme's certificate for the domain, byte for byte, and the gate's too:
+            # acme's own files, bound read-only at root's server_tls paths in theater's namespace (0346)
+            A = "/var/lib/acme/server2.test"
+            server.succeed(f"{in_theater} cmp /var/lib/host/tls/cert.pem {A}/fullchain.pem")
+            server.succeed(f"{in_theater} cmp /var/lib/host/tls/key.pem {A}/key.pem")
+            def served():
+                return server.succeed("echo | timeout 5 openssl s_client -connect 127.0.0.1:7900 2>/dev/null | openssl x509 -outform DER | sha256sum").split()[0]
+            want = server.succeed(f"openssl x509 -in {A}/cert.pem -outform DER | sha256sum").split()[0]
+            assert served() == want, f"root serves {served()}, acme's is {want}"
+            # the key is acme's and the host group's to read, never the host user's to change
+            assert server.succeed(f"{in_theater} stat -c '%U %G %a' /var/lib/host/tls/key.pem").strip() == "acme host 640"
+            server.succeed(f"{in_theater} runuser -u host -- cat /var/lib/host/tls/key.pem > /dev/null")
+            server.fail(f"{in_theater} setpriv --reuid=900 --regid=900 --clear-groups sh -c 'echo x >> /var/lib/host/tls/key.pem'")
+            server.fail(f"{in_theater} setpriv --reuid=900 --regid=900 --clear-groups rm -f /var/lib/host/tls/cert.pem")
+
+        with subtest("a renewal restarts host-theater with the new certificate, and writes nothing through the host's tree (0346)"):
+            # a renewal as acme makes one: new files in place, owned as acme leaves them, and "renewed",
+            # then acme's own post-run step (its ExecStartPost, as root), which the VM's failed issue never reaches
+            postrun = server.succeed("systemctl show -p ExecStartPost --value acme-server2.test.service | grep -o '/nix/store/[^ ;]*acme-postrun' | head -n 1").strip()
+            assert postrun, "no acme-postrun"
+            def renew(n):
+                server.succeed(f"openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 30 -subj /CN=server2.test -addext subjectAltName=DNS:server2.test -keyout /tmp/renew{n}.key -out /tmp/renew{n}.crt")
+                server.succeed(f"install -m 640 -o acme -g host /tmp/renew{n}.key {A}/key.pem && install -m 640 -o acme -g host /tmp/renew{n}.crt {A}/fullchain.pem && touch {A}/renewed")
+                pid = server.succeed("systemctl show -p MainPID --value host-theater.service").strip()
+                server.succeed(postrun)
+                server.wait_until_succeeds(f"test \"$(systemctl show -p MainPID --value host-theater.service)\" != {pid}", timeout=60)
+                server.wait_for_unit("host-theater.service")
+                server.wait_for_open_port(7900)
+                return server.succeed(f"openssl x509 -in /tmp/renew{n}.crt -outform DER | sha256sum").split()[0]
+            # outside theater's namespace the server_tls paths are empty mount points, root's, in the
+            # host user's dir: the host user plants a symlink at each, to a file root owns and to one
+            # that doesn't exist; the renewal and its restart write through neither
+            server.succeed("echo untouched > /etc/planted-tls && chmod 600 /etc/planted-tls")
+            server.succeed("runuser -u host -- sh -c 'cd /var/lib/host/tls && rm -f key.pem cert.pem && ln -s /etc/planted-tls key.pem && ln -s /etc/planted-tls-new cert.pem'")
+            got = renew(1)
+            server.wait_until_succeeds(f"test {got} = $(echo | timeout 5 openssl s_client -connect 127.0.0.1:7900 2>/dev/null | openssl x509 -outform DER | sha256sum | cut -d' ' -f1)", timeout=60)
+            assert server.succeed("cat /etc/planted-tls").strip() == "untouched", "root wrote through the planted symlink"
+            assert server.succeed("stat -c '%U %a' /etc/planted-tls").strip() == "root 600"
+            server.fail("test -e /etc/planted-tls-new")
+            server.fail("test -L /var/lib/host/tls/key.pem || test -L /var/lib/host/tls/cert.pem")
+            server.succeed(f"{in_theater} cmp /var/lib/host/tls/key.pem /tmp/renew1.key")
+            # and the gate presents it too
+            server.wait_until_succeeds(f"test {got} = $(echo | timeout 5 openssl s_client -connect 127.0.0.1:7443 2>/dev/null | openssl x509 -outform DER | sha256sum | cut -d' ' -f1)", timeout=120)
+            # /var/lib/host/tls itself a symlink, to a root dir and to a missing one: the restart is
+            # refused (no certificate served from there), nothing is made through it, and acme's are untouched
+            server.succeed("mkdir -p /etc/planted-tls-dir")
+            for target in ("/etc/planted-tls-dir", "/etc/planted-tls-missing"):
+                server.succeed(f"runuser -u host -- sh -c 'mv /var/lib/host/tls /var/lib/host/tls.real && ln -s {target} /var/lib/host/tls'")
+                server.succeed(f"touch {A}/renewed && {postrun}")
+                server.wait_until_succeeds("systemctl is-failed host-readonly.service", timeout=60)
+                server.fail("test -e /etc/planted-tls-dir/key.pem || test -e /etc/planted-tls-dir/cert.pem")
+                server.fail("test -e /etc/planted-tls-missing")
+                server.succeed(f"cmp {A}/key.pem /tmp/renew1.key")
+                server.succeed("systemctl stop host-theater.service; rm /var/lib/host/tls; mv /var/lib/host/tls.real /var/lib/host/tls")
+                server.succeed("systemctl reset-failed host-theater.service host-readonly.service; systemctl start host-theater.service")
+                server.wait_for_open_port(7900)
+            # a second renewal, on the clean tree, is served too
+            got = renew(2)
+            server.wait_until_succeeds(f"test {got} = $(echo | timeout 5 openssl s_client -connect 127.0.0.1:7900 2>/dev/null | openssl x509 -outform DER | sha256sum | cut -d' ' -f1)", timeout=60)
   '';
 }

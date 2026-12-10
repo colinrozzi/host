@@ -21,6 +21,15 @@ let
   # path the host user controls, and theater can't replace them (a mount point can't be unlinked)
   readOnlyFiles = lib.concatLists (lib.mapAttrsToList (svc: v: lib.mapAttrsToList (f: src:
     { inherit svc f src; dirs = lib.init (lib.splitString "/" f); base = baseNameOf f; }) v.readOnly) cfg.services);
+  # everything bound read-only into host-theater over a mount point host-readonly makes: the
+  # services' read-only files, and, when root serves the ACME certificate (acmeServe, 0346), acme's
+  # own key and fullchain at root's server_tls paths, /var/lib/host/tls/{key,cert}.pem. acme's
+  # files stay where acme writes them (/var/lib/acme/<name>, its user's, group host, 640), outside
+  # the host user's tree, so root copies nothing into it on a renewal
+  serveAcme = cfg.acmeDomain != null && cfg.acmeServe;
+  mountedFiles = map (r: r // { from = "/etc/host/readonly/${r.svc}/${r.f}"; }) readOnlyFiles
+    ++ lib.optionals serveAcme (map (f: { svc = "tls"; inherit (f) f; dirs = [ ]; base = f.f; from = "/var/lib/acme/${cfg.acmeDomain}/${f.src}"; })
+      [ { f = "key.pem"; src = "key.pem"; } { f = "cert.pem"; src = "fullchain.pem"; } ]);
   # the mount points, made by root in host-readonly.service before every start of host-theater: a
   # unit of its own, since systemd makes a bind mount's destination itself, following symlinks and
   # making missing parents as root (systemd 262 src/core/namespace.c follow_symlink, mount_bind),
@@ -53,7 +62,7 @@ let
 '') r.dirs + ''
     ${pkgs.coreutils}/bin/rm -f -- ${r.base}
     : > ${r.base}
-'') readOnlyFiles);
+'') mountedFiles);
   # each service's migrate script (host.services.NAME.migrate), as the host user under the unit's
   # own hardening (never "+": it works in the host user's tree, lux, 0343), with coreutils and
   # findutils on its path
@@ -79,11 +88,13 @@ in
     # gate, hosts and root's client move to CA + name in one step (after theater 0325; tova).
     acmeDomain = lib.mkOption { type = lib.types.nullOr lib.types.str; default = null; };
     acmeEmail = lib.mkOption { type = lib.types.nullOr lib.types.str; default = null; };
-    # Serve that certificate (the one-step switch after theater 0325, tova): host-tls copies it into
-    # /var/lib/host/tls, root's server_tls, which the gate serves too (theater requires a child's to
-    # be its spawner's), and each renewal is copied and restarts host-theater, so every service
-    # restarts about every 60 days (a known cost until theater can reload a certificate). Off: root's
-    # self-signed certificate, as before. Hosts and root's client must verify by CA + name first.
+    # Serve that certificate (the one-step switch after theater 0325, tova): acme's key and fullchain
+    # are bound read-only at /var/lib/host/tls/{key,cert}.pem, root's server_tls, in host-theater's
+    # namespace (0346; outside it those are empty mount points), which the gate serves too (theater
+    # requires a child's to be its spawner's), and each renewal restarts host-theater, which binds
+    # the new files, so every service restarts about every 60 days (a known cost until theater can
+    # reload a certificate). Off: root's self-signed certificate, as before. Hosts and root's client
+    # must verify by CA + name first.
     acmeServe = lib.mkOption { type = lib.types.bool; default = false; };
     # services root starts by name (0307): NAME -> { package = the wasm; manifest = its manifest,
     # package = "@PACKAGE@" }. Each wasm goes to /etc/host/packages/NAME.wasm and its manifest, with
@@ -112,7 +123,10 @@ in
         assertion = lib.all (c: builtins.match "[A-Za-z0-9_][A-Za-z0-9._-]*" c != null) (lib.splitString "/" r.f)
           && builtins.match "[A-Za-z0-9_][A-Za-z0-9._-]*" r.svc != null;
         message = "host.services.${r.svc}.readOnly.\"${r.f}\": a relative path of plain names (no /, ., .. or empty parts)";
-      }) readOnlyFiles;
+      }) readOnlyFiles
+      # the ACME certificate's mount points are /var/lib/host/tls, which a service's state would share
+      ++ [{ assertion = !(serveAcme && cfg.services ? tls);
+            message = "host.services.tls: /var/lib/host/tls is root's server_tls while host.acmeServe is on"; }];
       users.groups.host = { };
       users.users.host = { isSystemUser = true; group = "host"; home = "/var/lib/host"; };
       # services' manifests: root's, read-only to the host user (the root actor reads them)
@@ -149,14 +163,13 @@ in
 
       # root's TLS certificate and key, made once, as the host user, in its state dir (the key
       # 0600, never copied anywhere): self-signed, since clients pin the certificate's sha256
-      # (`root fingerprint /var/lib/host/tls/cert.pem`). Delete both to rotate them.
+      # (`root fingerprint /var/lib/host/tls/cert.pem`). Delete both to rotate them. Serving the
+      # ACME certificate, it makes nothing (acme's are bound in), only the state dir host-readonly
+      # walks from.
       systemd.services.host-tls = {
         description = "root's TLS certificate, made once (0298)";
         wantedBy = [ "host-theater.service" ];
         before = [ "host-theater.service" ];
-        # serving the CA certificate: after acme has at least its placeholder (and its first issue)
-        after = lib.mkIf (cfg.acmeDomain != null && cfg.acmeServe) [ "acme-${cfg.acmeDomain}.service" "acme-selfsigned-${cfg.acmeDomain}.service" ];
-        wants = lib.mkIf (cfg.acmeDomain != null && cfg.acmeServe) [ "acme-selfsigned-${cfg.acmeDomain}.service" ];
         path = [ pkgs.openssl ];
         serviceConfig = {
           Type = "oneshot";
@@ -166,16 +179,8 @@ in
           StateDirectory = "host";
           UMask = "0077";
         };
-        script = ''
+        script = if serveAcme then ":" else ''
           d=/var/lib/host/tls
-'' + lib.optionalString (cfg.acmeDomain != null && cfg.acmeServe) ''
-          # the CA certificate once acme has one (each renewal is copied by acme's postRun)
-          a=/var/lib/acme/${cfg.acmeDomain}
-          if [ -s $a/fullchain.pem ] && [ -s $a/key.pem ]; then
-            mkdir -p $d; cat $a/key.pem > $d/key.pem.new; cat $a/fullchain.pem > $d/cert.pem.new
-            mv $d/key.pem.new $d/key.pem; mv $d/cert.pem.new $d/cert.pem
-          fi
-'' + ''
           if [ ! -s $d/key.pem ] || [ ! -s $d/cert.pem ]; then
             mkdir -p $d
             openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 36500 \
@@ -190,11 +195,11 @@ in
       # but this script touches the host user's tree as root. Not RemainAfterExit: host-theater
       # requires it, so every start of host-theater, its automatic restarts too, runs it again
       # first (its old processes gone, so nothing of the host user's runs in between)
-      systemd.services.host-readonly = lib.mkIf (readOnlyFiles != [ ]) {
+      systemd.services.host-readonly = lib.mkIf (mountedFiles != [ ]) {
         # safe only while no host-user process runs between this and host-theater's namespace
         # setup: keep host-theater's default KillMode (control-group), and nothing else as User=host
         # but host-tls, ordered before this (lux, README)
-        description = "mount points for services' read-only files (0345)";
+        description = "mount points for services' read-only files (0345) and the ACME certificate (0346)";
         after = [ "host-tls.service" ];
         before = [ "host-theater.service" ];
         serviceConfig = { Type = "oneshot"; ExecStart = "${readOnlyMountPoints}"; };
@@ -203,9 +208,11 @@ in
       systemd.services.host-theater = {
         description = "the host's one Theater process: the root actor (0295)";
         wantedBy = [ "multi-user.target" ];
-        after = [ "network-online.target" "nftables.service" "host-tls.service" ] ++ lib.optional (readOnlyFiles != [ ]) "host-readonly.service";
-        wants = [ "network-online.target" ];
-        requires = [ "host-tls.service" ] ++ lib.optional (readOnlyFiles != [ ]) "host-readonly.service";
+        # serving the CA certificate: after acme has at least its placeholder (and its first issue)
+        after = [ "network-online.target" "nftables.service" "host-tls.service" ] ++ lib.optional (mountedFiles != [ ]) "host-readonly.service"
+          ++ lib.optionals serveAcme [ "acme-${cfg.acmeDomain}.service" "acme-selfsigned-${cfg.acmeDomain}.service" ];
+        wants = [ "network-online.target" ] ++ lib.optional serveAcme "acme-selfsigned-${cfg.acmeDomain}.service";
+        requires = [ "host-tls.service" ] ++ lib.optional (mountedFiles != [ ]) "host-readonly.service";
         restartTriggers = [ cfg.rootWasm cfg.rootManifest cfg.rootAllowlist ] ++ map (r: r.src) readOnlyFiles;
         serviceConfig = {
           # the key handler's directory (theater:simple/keys, theater #277; --key-dir, #281): keys the
@@ -213,10 +220,10 @@ in
           # theater refuses it unless it is a real directory, mode 700, owned by the host user.
           ExecStart = "${cfg.theater}/bin/theater spawn --key-dir /var/lib/host/keys /etc/host/root/manifest.toml";
           # each service's migration, as the host user, inside the namespace; and each service's
-          # read-only files (host.services.NAME.readOnly, 0345) bound read-only over the mount points
-          # host-readonly made
+          # read-only files (host.services.NAME.readOnly, 0345) and the ACME certificate (0346) bound
+          # read-only over the mount points host-readonly made
           ExecStartPre = lib.mkIf (migrations != [ ]) migrations;
-          BindReadOnlyPaths = map (r: "/etc/host/readonly/${r.svc}/${r.f}:/var/lib/host/${r.svc}/${r.f}") readOnlyFiles;
+          BindReadOnlyPaths = map (r: "${r.from}:/var/lib/host/${r.svc}/${r.f}") mountedFiles;
           Restart = "always";
           RestartSec = 2;
           User = "host";
@@ -269,12 +276,10 @@ in
         # readable by host-theater for the later switch; no actor's filesystem reaches it (the VM
         # test's reaches() list)
         group = "host";
-        # served (acmeServe): a renewal is copied to root's paths, then host-theater restarts
-        postRun = lib.mkIf cfg.acmeServe ''
-          install -D -m 0600 -o host -g host key.pem /var/lib/host/tls/key.pem
-          install -D -m 0644 -o host -g host fullchain.pem /var/lib/host/tls/cert.pem
-          systemctl try-restart host-theater.service
-        '';
+        # served (acmeServe): a renewal restarts host-theater, which binds the new files (0346: root
+        # copies nothing into the host user's tree). acme runs it --no-block, so its start job
+        # doesn't wait on host-theater's, which is ordered after it
+        reloadServices = lib.mkIf cfg.acmeServe [ "host-theater.service" ];
       };
       # opened for ACME only; nothing else listens on 80 (colin approves this with the domain)
       networking.firewall.allowedTCPPorts = [ 80 ];

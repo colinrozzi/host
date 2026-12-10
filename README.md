@@ -88,6 +88,15 @@ root.wasm and its manifest.toml in /etc/host/root, and runs it with
 - **The certificate** is made on first boot by `host-tls`, as the host user,
   into /var/lib/host/tls (the key 0600, never copied out). To rotate it,
   delete both files and restart host-tls and host-theater; the pin changes.
+  With `host.acmeServe` (server2), root serves acme's certificate instead:
+  acme's key and fullchain stay in /var/lib/acme/NAME (acme's, group host,
+  640) and are bound read-only at /var/lib/host/tls/{key,cert}.pem in
+  host-theater's namespace, over mount points host-readonly makes as for a
+  read-only file (0346). Outside that namespace the two are empty files. A
+  renewal only restarts host-theater (acme's reloadServices), which binds the
+  new files: root copies nothing into the host user's tree. To see what root
+  serves: `nsenter -m -t $(systemctl show -p MainPID --value host-theater)
+  cat /var/lib/host/tls/cert.pem`.
 - **The port:** 7900 is open in the firewall for this. On the machine, the
   nftables fence on lo still lets only root, admin and the host user reach it,
   through its own addresses too (the VM test checks that).
