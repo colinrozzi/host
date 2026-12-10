@@ -560,8 +560,8 @@ pkgs.testers.runNixOSTest {
 
         with subtest("a renewal restarts host-theater with the new certificate, and writes nothing through the host's tree (0346)"):
             # a renewal as acme makes one: new files in place, owned as acme leaves them, and "renewed",
-            # then acme's own post-run step (its ExecStartPost, as root), which the VM's failed issue never reaches
-            postrun = server.succeed("systemctl show -p ExecStartPost --value acme-server2.test.service | grep -o '/nix/store/[^ ;]*acme-postrun' | head -n 1").strip()
+            # then acme's own post-run step (acme-order-renew's ExecStartPost, as root), which the VM's failed order never reaches
+            postrun = server.succeed("systemctl show -p ExecStartPost --value acme-order-renew-server2.test.service | grep -o '/nix/store/[^ ;]*acme-postrun' | head -n 1").strip()
             assert postrun, "no acme-postrun"
             def renew(n):
                 server.succeed(f"openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 30 -subj /CN=server2.test -addext subjectAltName=DNS:server2.test -keyout /tmp/renew{n}.key -out /tmp/renew{n}.crt")

@@ -208,10 +208,12 @@ in
       systemd.services.host-theater = {
         description = "the host's one Theater process: the root actor (0295)";
         wantedBy = [ "multi-user.target" ];
-        # serving the CA certificate: after acme has at least its placeholder (and its first issue)
+        # serving the CA certificate: after acme-NAME, which leaves at least its placeholder (a
+        # self-signed certificate, until the first issue) where the binds read it. Not after
+        # acme-order-renew-NAME, which orders and renews and restarts host-theater from its post-run
         after = [ "network-online.target" "nftables.service" "host-tls.service" ] ++ lib.optional (mountedFiles != [ ]) "host-readonly.service"
-          ++ lib.optionals serveAcme [ "acme-${cfg.acmeDomain}.service" "acme-selfsigned-${cfg.acmeDomain}.service" ];
-        wants = [ "network-online.target" ] ++ lib.optional serveAcme "acme-selfsigned-${cfg.acmeDomain}.service";
+          ++ lib.optional serveAcme "acme-${cfg.acmeDomain}.service";
+        wants = [ "network-online.target" ] ++ lib.optional serveAcme "acme-${cfg.acmeDomain}.service";
         requires = [ "host-tls.service" ] ++ lib.optional (mountedFiles != [ ]) "host-readonly.service";
         restartTriggers = [ cfg.rootWasm cfg.rootManifest cfg.rootAllowlist ] ++ map (r: r.src) readOnlyFiles;
         serviceConfig = {
@@ -277,8 +279,7 @@ in
         # test's reaches() list)
         group = "host";
         # served (acmeServe): a renewal restarts host-theater, which binds the new files (0346: root
-        # copies nothing into the host user's tree). acme runs it --no-block, so its start job
-        # doesn't wait on host-theater's, which is ordered after it
+        # copies nothing into the host user's tree), from acme-order-renew-NAME's post-run, --no-block
         reloadServices = lib.mkIf cfg.acmeServe [ "host-theater.service" ];
       };
       # opened for ACME only; nothing else listens on 80 (colin approves this with the domain)
