@@ -15,13 +15,41 @@
 { config, lib, pkgs, ... }:
 let
   cfg = config.host;
-  # each service's read-only files (host.services.NAME.readOnly), installed as root ("+") before
-  # theater starts: root-owned, 0644. A file in a subdirectory ("gate/gate-keys") gets that directory
-  # made first by the host user (0700, its own), so the service still writes beside it; never as
-  # root, since /var/lib/host is the host user's (lux, 0343: root following its symlinks)
-  readOnlyInstalls = lib.concatLists (lib.mapAttrsToList (svc: v: lib.concatLists (lib.mapAttrsToList (f: src:
-    lib.optional (dirOf f != ".") "${pkgs.coreutils}/bin/install -d -m 0700 /var/lib/host/${svc}/${dirOf f}"
-    ++ [ "+${pkgs.coreutils}/bin/install -D -m 0644 -o root -g root ${src} /var/lib/host/${svc}/${f}" ]) v.readOnly)) cfg.services);
+  # each service's read-only files (host.services.NAME.readOnly, 0345): kept root-owned in
+  # /etc/host/readonly/<service>/NAME, outside the host user's tree, and bind-mounted read-only at
+  # /var/lib/host/<service>/NAME in host-theater's namespace, so root never writes them through a
+  # path the host user controls, and theater can't replace them (a mount point can't be unlinked)
+  readOnlyFiles = lib.concatLists (lib.mapAttrsToList (svc: v: lib.mapAttrsToList (f: src:
+    { inherit svc f src; dirs = lib.init (lib.splitString "/" f); base = baseNameOf f; }) v.readOnly) cfg.services);
+  # the mount points, made by root ("+") before theater starts. It walks from /var/lib/host to the
+  # file's own directory one name at a time (a NAME may have directories in it, e.g. gate/gate-keys):
+  # each step is cd -P and a check of pwd -P against the path it must be, so a symlink anywhere on
+  # the way is refused and the start fails before anything is made through it. A missing directory
+  # is made there (mkdir never follows a symlink) and given to the host user, as its state dir
+  # would be. Then whatever is at the base name is unlinked (rm never follows it) and an empty file
+  # made with O_EXCL (noclobber), which never follows a symlink either. All relative to the checked
+  # directory, so a later swap of the path can't redirect it (lux, 0345).
+  readOnlyMountPoints = pkgs.writeShellScript "host-readonly-mount-points" (''
+    set -eu -o noclobber
+    # step NAME WANT: into NAME (made if missing), which must physically be WANT
+    step() {
+      if [ ! -e "$1" ] && [ ! -L "$1" ]; then
+        ${pkgs.coreutils}/bin/mkdir -m 0700 -- "$1"
+        cd -P -- "$1"; [ "$(pwd -P)" = "$2" ] || { echo "refused: $2 is not a real directory" >&2; exit 1; }
+        ${pkgs.coreutils}/bin/chown host:host .
+      else
+        cd -P -- "$1"; [ "$(pwd -P)" = "$2" ] || { echo "refused: $2 is not a real directory" >&2; exit 1; }
+      fi
+    }
+'' + lib.concatMapStrings (r: ''
+    cd /var/lib/host
+    step ${r.svc} /var/lib/host/${r.svc}
+'' + lib.concatImapStrings (i: d: ''
+    step ${d} /var/lib/host/${r.svc}/${lib.concatStringsSep "/" (lib.take i r.dirs)}
+'') r.dirs + ''
+    ${pkgs.coreutils}/bin/rm -f -- ${r.base}
+    : > ${r.base}
+'') readOnlyFiles);
   # each service's migrate script (host.services.NAME.migrate), as the host user under the unit's
   # own hardening (never "+": it works in the host user's tree, lux, 0343), with coreutils and
   # findutils on its path
@@ -61,10 +89,11 @@ in
       type = lib.types.attrsOf (lib.types.submodule { options = {
         package = lib.mkOption { type = lib.types.path; };
         manifest = lib.mkOption { type = lib.types.path; };
-        # NAME -> a file the host installs at /var/lib/host/<service>/NAME before theater starts,
-        # root-owned and 0644: the service reads it and can't change it (its restrict, and the OS)
+        # NAME -> a file the service sees at /var/lib/host/<service>/NAME, root-owned and 0644,
+        # bind-mounted read-only from /etc/host/readonly (0345): it reads it and can't change or
+        # replace it (its restrict, and the OS)
         readOnly = lib.mkOption { type = lib.types.attrsOf lib.types.path; default = { }; };
-        # a script run as the host user before theater starts, before the readOnly installs:
+        # a script run as the host user before theater starts, after the readOnly mount points:
         # moving a service's state between layouts (once; it must do nothing the next time)
         migrate = lib.mkOption { type = lib.types.nullOr lib.types.path; default = null; };
       }; });
@@ -74,6 +103,12 @@ in
 
   config = lib.mkMerge [
     {
+      # a readOnly NAME is relative names only, so the mount-point walk has every directory to check
+      assertions = map (r: {
+        assertion = lib.all (c: builtins.match "[A-Za-z0-9_][A-Za-z0-9._-]*" c != null) (lib.splitString "/" r.f)
+          && builtins.match "[A-Za-z0-9_][A-Za-z0-9._-]*" r.svc != null;
+        message = "host.services.${r.svc}.readOnly.\"${r.f}\": a relative path of plain names (no /, ., .. or empty parts)";
+      }) readOnlyFiles;
       users.groups.host = { };
       users.users.host = { isSystemUser = true; group = "host"; home = "/var/lib/host"; };
       # services' manifests: root's, read-only to the host user (the root actor reads them)
@@ -81,7 +116,10 @@ in
         // lib.mapAttrs' (name: svc: lib.nameValuePair "host/packages/${name}.wasm" { source = svc.package; }) cfg.services
         // lib.mapAttrs' (name: svc: lib.nameValuePair "host/manifests/${name}.toml" {
              text = lib.replaceStrings [ "@PACKAGE@" ] [ "/etc/host/packages/${name}.wasm" ] (builtins.readFile svc.manifest);
-           }) cfg.services;
+           }) cfg.services
+        # services' read-only files (0345): copied, root-owned, so a test may write one in place
+        // lib.listToAttrs (map (r: lib.nameValuePair "host/readonly/${r.svc}/${r.f}" {
+             source = r.src; mode = "0644"; }) readOnlyFiles);
 
       networking.nftables.tables.host-control = {
         family = "inet";
@@ -150,15 +188,18 @@ in
         after = [ "network-online.target" "nftables.service" "host-tls.service" ];
         wants = [ "network-online.target" ];
         requires = [ "host-tls.service" ];
-        restartTriggers = [ cfg.rootWasm cfg.rootManifest cfg.rootAllowlist ];
+        restartTriggers = [ cfg.rootWasm cfg.rootManifest cfg.rootAllowlist ] ++ map (r: r.src) readOnlyFiles;
         serviceConfig = {
           # the key handler's directory (theater:simple/keys, theater #277; --key-dir, #281): keys the
           # host holds for actors that sign through it, never in any actor's filesystem path (lux).
           # theater refuses it unless it is a real directory, mode 700, owned by the host user.
           ExecStart = "${cfg.theater}/bin/theater spawn --key-dir /var/lib/host/keys /etc/host/root/manifest.toml";
-          # each service's migration (as the host user), then its read-only files
-          # (host.services.NAME.migrate, .readOnly; the files as root, "+")
-          ExecStartPre = lib.mkIf (migrations ++ readOnlyInstalls != [ ]) (migrations ++ readOnlyInstalls);
+          # each service's read-only files (host.services.NAME.readOnly, 0345): their mount points,
+          # made as root ("+", outside the namespace); then each service's migration, as the host
+          # user, inside it (after the mount points: the namespace binds over them); and the files
+          # bound read-only over the mount points
+          ExecStartPre = lib.optional (readOnlyFiles != [ ]) "+${readOnlyMountPoints}" ++ migrations;
+          BindReadOnlyPaths = map (r: "/etc/host/readonly/${r.svc}/${r.f}:/var/lib/host/${r.svc}/${r.f}") readOnlyFiles;
           Restart = "always";
           RestartSec = 2;
           User = "host";

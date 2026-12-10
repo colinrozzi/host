@@ -200,6 +200,8 @@ pkgs.testers.runNixOSTest {
     # node and the peer); started by name
     host.services.probe-node = { package = "${probePackage}/probe.wasm"; manifest = probeManifest "probe-node" "field-node/node" "field-node/peer"; };
     host.services.probe-peer = { package = "${probePackage}/probe.wasm"; manifest = probeManifest "probe-peer" "field-node/peer" "field-node/node"; };
+    # a readOnly NAME with directories in it (0345): its mount point is walked to, one checked name at a time
+    host.services.probe-node.readOnly."ro/sub/probe-ro" = pkgs.writeText "probe-ro" "probe\n";
     # python3 with PyNaCl: fieldCheck signs its event in the VM (the driver stays stock)
     environment.systemPackages = [ pkgs.netcat-openbsd (pkgs.python3.withPackages (p: [ p.pynacl ])) rootClient pkgs.openssl ];
     virtualisation.memorySize = 1024;
@@ -218,6 +220,11 @@ pkgs.testers.runNixOSTest {
   };
   testScript = ''
     has_root = ${if hasRoot then "True" else "False"}
+    # a service's read-only file (0345), where theater sees it and its root-owned source; and a
+    # prefix that runs a command in host-theater's mount namespace (its MainPID, looked up each time)
+    GK = "/var/lib/host/field-node/gate/gate-keys"
+    GK_RO = "/etc/host/readonly/field-node/gate/gate-keys"
+    in_theater = "nsenter -m -t $(systemctl show -p MainPID --value host-theater.service)"
     start_all()
     server.wait_for_unit("multi-user.target")
     server.wait_for_unit("sshd.service")
@@ -428,12 +435,15 @@ pkgs.testers.runNixOSTest {
         with subtest("the gate (0308): listed keys in, others out, and neither a silent client nor a slow reader holds it"):
             server.wait_until_succeeds("journalctl -u host-theater --no-pager | grep -q 'field-node: started the gate '", timeout=120)
             server.wait_for_open_port(7443)
-            # gate-keys as installed: root's, 0644, the reviewed file; the gate reads it and can't write it
-            assert server.succeed("stat -c '%U %a' /var/lib/host/field-node/gate/gate-keys").strip() == "root 644"
-            # a test peer's key, in place of the reviewed list (root may; the gate reads it on every hello)
+            # gate-keys as theater sees it (0345): /etc/host/readonly's copy, root's, 0644, the reviewed
+            # file, bound read-only over its place; the gate reads it and can't write it
+            assert server.succeed(f"{in_theater} stat -c '%U %a' {GK}").strip() == "root 644"
+            server.succeed(f"{in_theater} cmp {GK} {GK_RO}")
+            # a test peer's key, in place of the reviewed list (root may, in /etc; the same inode is
+            # bound, and the gate reads it on every hello)
             seed = "11" * 32
             pub = server.succeed(f"python3 -c 'import nacl.signing; print(nacl.signing.SigningKey(bytes.fromhex(\"{seed}\")).verify_key.encode().hex())'").strip()
-            server.succeed(f"echo 'vmpeer {pub}' > /var/lib/host/field-node/gate/gate-keys")
+            server.succeed(f"echo 'vmpeer {pub}' > {GK_RO}")
             gc = "python3 ${gateClient} server 7443"
             out = client.succeed(f"{gc} vmpeer {seed} auth")
             assert out.strip().startswith("ok 64"), f"a listed key didn't get through to the node: {out!r}"
@@ -478,6 +488,53 @@ pkgs.testers.runNixOSTest {
             server.wait_for_open_port(7443)
             again = server.succeed("printf 'head\n' | nc -q 2 -w 5 127.0.0.1 7800")
             assert again == head, f"head was {head!r}, is {again!r}"
+
+    if has_root:
+        with subtest("readOnly files are never written through the host's tree (0345)"):
+            # in theater's namespace the file is a read-only mount: the host user can't change or replace it
+            server.fail(f"{in_theater} setpriv --reuid=900 --regid=900 --clear-groups sh -c 'echo x >> {GK}'")
+            server.fail(f"{in_theater} setpriv --reuid=900 --regid=900 --clear-groups rm -f {GK}")
+            server.fail(f"{in_theater} setpriv --reuid=900 --regid=900 --clear-groups mv {GK} {GK}.old")
+            # the host user plants a symlink where the file goes (outside the namespace it owns the dir),
+            # at a file root owns and at one that doesn't exist; a restart follows neither
+            server.succeed("echo untouched > /etc/planted-existing && chmod 600 /etc/planted-existing")
+            for target in ("/etc/planted-existing", "/etc/planted-new"):
+                server.succeed(f"runuser -u host -- sh -c 'rm -f {GK} && ln -s {target} {GK}'")
+                server.succeed("systemctl restart host-theater.service")
+                server.wait_for_open_port(7443)
+                assert server.succeed("cat /etc/planted-existing").strip() == "untouched", "root wrote through the planted symlink"
+                assert server.succeed("stat -c '%U %a' /etc/planted-existing").strip() == "root 600"
+                server.fail("test -e /etc/planted-new")
+                server.fail(f"test -L {GK}")
+                # and the service still has the real file
+                server.succeed(f"{in_theater} cmp {GK} {GK_RO}")
+                client.wait_until_succeeds(f"python3 ${gateClient} server 7443 vmpeer {seed} auth | grep -q '^ok 64'", timeout=120)
+            # a symlinked directory on the way to gate-keys (field-node/gate) is refused: the start
+            # fails rather than make anything through it
+            server.succeed("systemctl stop host-theater.service")
+            server.succeed("runuser -u host -- sh -c 'mkdir -p /var/lib/host/elsewhere && mv /var/lib/host/field-node/gate /var/lib/host/field-node/gate.real && ln -s /var/lib/host/elsewhere /var/lib/host/field-node/gate'")
+            server.execute("systemctl start host-theater.service")
+            server.fail("test -e /var/lib/host/elsewhere/gate-keys")
+            server.succeed("systemctl stop host-theater.service; rm -f /var/lib/host/field-node/gate; mv /var/lib/host/field-node/gate.real /var/lib/host/field-node/gate; rmdir /var/lib/host/elsewhere")
+            server.succeed("systemctl reset-failed host-theater.service; systemctl start host-theater.service")
+            server.wait_for_open_port(7443)
+            server.succeed(f"{in_theater} cmp {GK} {GK_RO}")
+            # a NAME with directories in it: they're made for the host user, the file bound at the end
+            PR = "/var/lib/host/probe-node/ro/sub/probe-ro"
+            server.succeed(f"{in_theater} cmp {PR} /etc/host/readonly/probe-node/ro/sub/probe-ro")
+            assert server.succeed("stat -c '%U %a' /var/lib/host/probe-node/ro /var/lib/host/probe-node/ro/sub").split() == ["host", "700", "host", "700"]
+            # a symlinked subdirectory, to a root dir and to a missing one: refused, nothing made through it
+            server.succeed("mkdir -p /etc/planted-dir")
+            for target in ("/etc/planted-dir", "/etc/planted-missing"):
+                server.succeed("systemctl stop host-theater.service")
+                server.succeed(f"runuser -u host -- sh -c 'rm -f {PR} && rmdir /var/lib/host/probe-node/ro/sub && ln -s {target} /var/lib/host/probe-node/ro/sub'")
+                server.execute("systemctl start host-theater.service")
+                server.fail("test -e /etc/planted-dir/probe-ro")
+                server.fail("test -e /etc/planted-missing")
+                server.succeed("systemctl stop host-theater.service; rm /var/lib/host/probe-node/ro/sub")
+                server.succeed("systemctl reset-failed host-theater.service; systemctl start host-theater.service")
+                server.wait_for_open_port(7443)
+                server.succeed(f"{in_theater} cmp {PR} /etc/host/readonly/probe-node/ro/sub/probe-ro")
 
     if has_root:
         with subtest("root serves the ACME certificate (0325)"):
