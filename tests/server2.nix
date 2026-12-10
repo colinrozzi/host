@@ -464,8 +464,11 @@ pkgs.testers.runNixOSTest {
             server.wait_until_fails("nc -z -w 2 127.0.0.1 7443", timeout=30)
             # the peer: it dials the door every 3 s while server3 is out of reach, so a listener in
             # the door's place hears nothing from it once it has stopped
-            status, out = server.execute("timeout 12 nc -l 127.0.0.1 7800 </dev/null; echo \"exit $?\"")
-            assert out.strip().endswith("exit 124"), f"something still dials the door: {out!r}"
+            # (a transient unit, which writes nc's exit code: 124 is timeout's, so nothing came)
+            server.succeed("systemd-run --unit=door-listen sh -c 'timeout 12 nc -l 127.0.0.1 7800 </dev/null; echo $? > /run/door-listen-exit'")
+            server.wait_until_succeeds("test -s /run/door-listen-exit", timeout=30)
+            code = server.succeed("cat /run/door-listen-exit").strip()
+            assert code == "124", f"something still dials the door (nc exited {code})"
             # and nothing started them again
             server.fail("nc -z -w 2 127.0.0.1 7800")
             out = client.succeed(f"{ask} start field-node")
