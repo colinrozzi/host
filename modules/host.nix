@@ -179,6 +179,11 @@ in
           SystemCallArchitectures = "native";
           RestrictAddressFamilies = [ "AF_INET" "AF_INET6" "AF_UNIX" ];
           UMask = "0077";
+          # every actor's sockets and files share this one process's table; systemd's default soft
+          # limit, 1024, ran out on 2026-12-09 (0340: ~330 gate connections the desktop's peer left
+          # open, 3 fds each: the gate's client, its upstream, the node's end), and both listeners
+          # refused every accept for 7 minutes. Soft and hard both; the gate's caps are field 0342.
+          LimitNOFILE = 65536;
           # its own output goes to the journal, which base.nix caps; a runaway logger is rate-limited
           LogRateLimitIntervalSec = 30;
           LogRateLimitBurst = 10000;
