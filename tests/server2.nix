@@ -390,11 +390,12 @@ pkgs.testers.runNixOSTest {
             server.succeed("systemctl stop host-theater")
             before = server.succeed("cd /var/lib/host/field-node/node && find events -type f | sort")
             assert before.strip(), "no events to move"
+            # as the host user, whose files they are (the migration runs as it too, lux)
             server.succeed(
-                "cd /var/lib/host && install -d -m 0700 -o host -g host field-peer"
+                "runuser -u host -- sh -c 'cd /var/lib/host && install -d -m 0700 field-peer"
                 " && mkdir -p field-node/peer/peers && echo vm > field-node/peer/peers/vm-cursor"
                 " && mv field-node/peer/peers field-peer/peers && rm -rf field-node/peer field-node/gate"
-                " && mv field-node/node field-node.old && mv field-node.old/* field-node/ && rmdir field-node.old")
+                " && mv field-node/node field-node.old && mv field-node.old/* field-node/ && rmdir field-node.old'")
             # the store's name file, node, at the top as in field's layout (store.wisp field-start)
             server.succeed("test -d /var/lib/host/field-node/events && test -f /var/lib/host/field-node/node")
             # this start's journal only: since a second before it

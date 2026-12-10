@@ -1,5 +1,6 @@
-# field's three packages -> field-node (0343): run as root before theater starts (host-theater's
-# ExecStartPre), so nothing is open. field-node keeps each part's files one directory down under its
+# field's three packages -> field-node (0343): run as the host user before theater starts
+# (host-theater's ExecStartPre, under its hardening), so nothing is open. Never as root: every path
+# here is the host user's, and so are the files it moves (lux). field-node keeps each part's files one directory down under its
 # dir (field-node docs/HOST.md, "The state moves, unchanged"):
 #   /var/lib/host/field-node/          (field's store)      -> /var/lib/host/field-node/node/
 #   /var/lib/host/field-peer/peers/    (cursors, refusals)  -> /var/lib/host/field-node/peer/peers/
@@ -29,10 +30,10 @@ fi
 # this ran is set aside beside them (.peers.unmigrated-<time>), not deleted
 aside() { if [ -e "$1" ]; then mv "$1" "$(dirname "$1")/.$(basename "$1").unmigrated-$(date +%s)"; fi; }
 if [ -d /var/lib/host/field-peer/peers ]; then
-  install -d -m 0700 -o host -g host $d/peer
+  install -d -m 0700 $d/peer
   aside $d/peer/peers
   mv /var/lib/host/field-peer/peers $d/peer/peers
   echo "field-node-migrate: field's peer cursors moved to $d/peer/peers"
 fi
 # each part's directory, the host user's: the parts can't make them (each is limited to its own)
-install -d -m 0700 -o host -g host $d/node $d/peer $d/gate
+install -d -m 0700 $d/node $d/peer $d/gate
