@@ -583,7 +583,8 @@ pkgs.testers.runNixOSTest {
             assert server.succeed("stat -c '%U %a' /etc/planted-tls").strip() == "root 600"
             server.fail("test -e /etc/planted-tls-new")
             server.fail("test -L /var/lib/host/tls/key.pem || test -L /var/lib/host/tls/cert.pem")
-            server.succeed(f"{in_theater} cmp /var/lib/host/tls/key.pem /tmp/renew1.key")
+            # (theater's /tmp is private: compare outside its namespace)
+            server.succeed(f"{in_theater} cat /var/lib/host/tls/key.pem | cmp - /tmp/renew1.key")
             # and the gate presents it too
             server.wait_until_succeeds(f"test {got} = $(echo | timeout 5 openssl s_client -connect 127.0.0.1:7443 2>/dev/null | openssl x509 -outform DER | sha256sum | cut -d' ' -f1)", timeout=120)
             # /var/lib/host/tls itself a symlink, to a root dir and to a missing one: the restart is
