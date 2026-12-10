@@ -52,6 +52,22 @@ root.wasm and its manifest.toml in /etc/host/root, and runs it with
 - **Child manifests** go in /etc/host/manifests, root's and read-only to the
   host user; each states every grant it gets (root's README). Root refuses one
   without a runtime policy or a tcp `allowed_listen`.
+- **A service's read-only files** (`host.services.NAME.readOnly`, e.g. the
+  gate's gate-keys) live root-owned in /etc/host/readonly/NAME and are
+  bind-mounted read-only at /var/lib/host/NAME/FILE in host-theater's
+  namespace (0345). Root never writes into the host user's tree beyond an
+  empty mount point (and, for a NAME like `gate/gate-keys`, its missing
+  directories, given to the host user), walked to one checked name at a time:
+  a symlinked directory anywhere on the way fails the start. That walk is its
+  own unit, host-readonly, run before every start of host-theater: systemd
+  makes a bind mount's destination itself, following symlinks, even for a "+"
+  ExecStartPre (systemd 262 src/core/namespace.c, exec-invoke.c; 12-10). It
+  relies on no host-user process running between host-readonly and
+  host-theater's namespace setup: keep host-theater's default KillMode
+  (control-group) and run nothing else as User=host but host-tls, a oneshot
+  ordered before host-readonly (lux). To
+  change one on a running host for a test, write the /etc copy (the same
+  inode is bound); a rebuild restarts the unit.
 - **Reaching it** (0298): root's one listener, 7900, is TLS only, and every
   connection signs a challenge with a key in `keys/allowlist` and gets only
   that key's rights (root's README). From the desktop:

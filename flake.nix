@@ -22,23 +22,15 @@
       rootWasm = root.packages.${system}.root-wasm;
       # the client (`root`): bin/deploy's status check, and the VM test's
       rootClient = root.packages.${system}.client;
-      # the field node and its peer (0307): the field repo's release files, each from its own release,
-      # downloaded by its published sha256 (the release workflow builds them reproducibly; anyone can
-      # check with nix build github:colinrozzi/field/<tag>#packages)
-      fieldRelease = tag: "https://github.com/colinrozzi/field/releases/download/${tag}";
-      # v0.1.40: the store compiled again (0331: admit 59.9 -> 31.4 ms, pull 322 -> 104 ms), built on
-      # theater-repl v0.1.88, whose compiled strings carry any bytes (wisp #203): v0.1.34's died on a
-      # blob that isn't UTF-8 (0334), so server2 ran v0.1.31 interpreted from 12-09 09:18 to this.
-      # The tests' blob case puts every byte value through it.
-      fieldNode = pkgs.fetchurl { url = "${fieldRelease "v0.1.40"}/field-node.wasm";
-        sha256 = "80fa1106a1cb8ead17a07dd7959967d760d25b1c03afa99f9b2d5b01fe733352"; };
-      # v0.1.30: resubscribes after a stream closes or is silent 35 s (#105, #107), logs each direction's state,
-      # and the peer fixes of v0.1.25-0.1.26 (transport never final, bounded retries and blobs)
-      fieldPeer = pkgs.fetchurl { url = "${fieldRelease "v0.1.30"}/field-peer.wasm";
-        sha256 = "11974a727df41a7addaa86d6b435412c4dc895b7826384f38f1a8a3ec5c4c5df"; };
-      # the gate (0308): its own release, by its published sha256
-      fieldGate = pkgs.fetchurl { url = "${fieldRelease "v0.1.32"}/field-gate.wasm";
-        sha256 = "001d358120893136a72ee30eb8b8bd57b4550a3450affc6f0df514139b331aa0"; };
+      # the field node (0343): colinrozzi/field-node's release v0.1.0, one package whose entry actor
+      # starts the node, its peer and its gate as its children (in place of field's three packages,
+      # 0307 and 0308), downloaded by its published sha256 (the release workflow builds it
+      # reproducibly; anyone can check with nix build github:colinrozzi/field-node/v0.1.0). Built on
+      # wisp v0.1.88, whose compiled strings carry any bytes (0334); the tests' blob case puts every
+      # byte value through it.
+      fieldNode = pkgs.fetchurl {
+        url = "https://github.com/colinrozzi/field-node/releases/download/v0.1.0/field-node.wasm";
+        sha256 = "5a955ec566688b2b9210a4540d6d03500cc0761d0a6798f251c9ec0829caa317"; };
       hostModule = {
         host.theater = theaterPkg;
         host.rootWasm = "${rootWasm}/root.wasm";
@@ -46,14 +38,14 @@
         host.rootManifest = builtins.path { path = "${root}/manifest.toml"; name = "manifest.toml"; };
         # the keys that may connect, and their rights (0298): reviewed, in this repo
         host.rootAllowlist = ./keys/allowlist;
-        # the field node and its peer (0307), started by root by name
-        host.services.field-node = { package = fieldNode; manifest = ./hosts/server2/manifests/field-node.toml; };
-        host.services.field-peer = { package = fieldPeer; manifest = ./hosts/server2/manifests/field-peer.toml; };
-        # the gate (0308): the peers it lets in, reviewed here, read-only to it. Its port 7443 is
-        # open (colin's go, 12-08, after server2's Let's Encrypt certificate, 0325): a peer
-        # verifies it by CA for server2.colinrozzi.com, and only gate-keys' peers get in
-        host.services.field-gate = { package = fieldGate; manifest = ./hosts/server2/manifests/field-gate.toml;
-          readOnly."gate-keys" = ./hosts/server2/gate-keys; };
+        # the field node (0343), started by root by name: the entry actor and, through it, the node,
+        # the peer and the gate. gate-keys is the peers the gate lets in, reviewed here, read-only to
+        # it. Its port 7443 is open (colin's go, 12-08, after server2's Let's Encrypt certificate,
+        # 0325): a peer verifies it by CA for server2.colinrozzi.com, and only gate-keys' peers get in.
+        # migrate moves field's three packages' state into field-node's layout, once
+        host.services.field-node = { package = fieldNode; manifest = ./hosts/server2/manifests/field-node.toml;
+          readOnly."gate/gate-keys" = ./hosts/server2/gate-keys;
+          migrate = ./hosts/server2/field-node-migrate.sh; };
         networking.firewall.allowedTCPPorts = [ 7443 ];
       };
     in
@@ -70,7 +62,7 @@
       };
 
       packages.${system} = { theater = theaterPkg; root = rootWasm; root-client = rootClient;
-                             field-node = fieldNode; field-peer = fieldPeer; };
+                             field-node = fieldNode; };
 
       # the root actor's own test (test.sh under theater) is in colinrozzi/root's CI; here the VM test
       checks.${system}.server2 = import ./tests/server2.nix {
