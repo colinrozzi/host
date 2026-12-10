@@ -58,8 +58,12 @@ root.wasm and its manifest.toml in /etc/host/root, and runs it with
   namespace (0345). Root never writes into the host user's tree beyond an
   empty mount point (and, for a NAME like `gate/gate-keys`, its missing
   directories, given to the host user), walked to one checked name at a time:
-  a symlinked directory anywhere on the way fails the start. To change one on a running host for a test, write
-  the /etc copy (the same inode is bound); a rebuild restarts the unit.
+  a symlinked directory anywhere on the way fails the start. That walk is its
+  own unit, host-readonly, run before every start of host-theater: systemd
+  makes a bind mount's destination itself, following symlinks, even for a "+"
+  ExecStartPre (systemd 262 src/core/namespace.c, exec-invoke.c; 12-10). To
+  change one on a running host for a test, write the /etc copy (the same
+  inode is bound); a rebuild restarts the unit.
 - **Reaching it** (0298): root's one listener, 7900, is TLS only, and every
   connection signs a challenge with a key in `keys/allowlist` and gets only
   that key's rights (root's README). From the desktop:

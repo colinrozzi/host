@@ -491,6 +491,10 @@ pkgs.testers.runNixOSTest {
 
     if has_root:
         with subtest("readOnly files are never written through the host's tree (0345)"):
+            # the mount points are made by their own unit, which runs before every start of host-theater
+            # (systemd makes a bind's destination itself, following symlinks, before any ExecStartPre)
+            server.succeed("journalctl -u host-readonly.service --no-pager | grep -q 'Finished'")
+            server.fail("systemctl show host-theater.service -p ExecStartPre | grep -q readonly-mount-points")
             # in theater's namespace the file is a read-only mount: the host user can't change or replace it
             server.fail(f"{in_theater} setpriv --reuid=900 --regid=900 --clear-groups sh -c 'echo x >> {GK}'")
             server.fail(f"{in_theater} setpriv --reuid=900 --regid=900 --clear-groups rm -f {GK}")
@@ -516,7 +520,7 @@ pkgs.testers.runNixOSTest {
             server.execute("systemctl start host-theater.service")
             server.fail("test -e /var/lib/host/elsewhere/gate-keys")
             server.succeed("systemctl stop host-theater.service; rm -f /var/lib/host/field-node/gate; mv /var/lib/host/field-node/gate.real /var/lib/host/field-node/gate; rmdir /var/lib/host/elsewhere")
-            server.succeed("systemctl reset-failed host-theater.service; systemctl start host-theater.service")
+            server.succeed("systemctl reset-failed host-theater.service host-readonly.service; systemctl start host-theater.service")
             server.wait_for_open_port(7443)
             server.succeed(f"{in_theater} cmp {GK} {GK_RO}")
             # a NAME with directories in it: they're made for the host user, the file bound at the end
@@ -532,7 +536,7 @@ pkgs.testers.runNixOSTest {
                 server.fail("test -e /etc/planted-dir/probe-ro")
                 server.fail("test -e /etc/planted-missing")
                 server.succeed("systemctl stop host-theater.service; rm /var/lib/host/probe-node/ro/sub")
-                server.succeed("systemctl reset-failed host-theater.service; systemctl start host-theater.service")
+                server.succeed("systemctl reset-failed host-theater.service host-readonly.service; systemctl start host-theater.service")
                 server.wait_for_open_port(7443)
                 server.succeed(f"{in_theater} cmp {PR} /etc/host/readonly/probe-node/ro/sub/probe-ro")
 

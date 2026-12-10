@@ -21,7 +21,11 @@ let
   # path the host user controls, and theater can't replace them (a mount point can't be unlinked)
   readOnlyFiles = lib.concatLists (lib.mapAttrsToList (svc: v: lib.mapAttrsToList (f: src:
     { inherit svc f src; dirs = lib.init (lib.splitString "/" f); base = baseNameOf f; }) v.readOnly) cfg.services);
-  # the mount points, made by root ("+") before theater starts. It walks from /var/lib/host to the
+  # the mount points, made by root in host-readonly.service before every start of host-theater: a
+  # unit of its own, since systemd makes a bind mount's destination itself, following symlinks and
+  # making missing parents as root (systemd 262 src/core/namespace.c follow_symlink, mount_bind),
+  # and does it for "+" commands too (exec-invoke.c: bind mounts aren't gated on sandboxing), so an
+  # ExecStartPre would run after that. It walks from /var/lib/host to the
   # file's own directory one name at a time (a NAME may have directories in it, e.g. gate/gate-keys):
   # each step is cd -P and a check of pwd -P against the path it must be, so a symlink anywhere on
   # the way is refused and the start fails before anything is made through it. A missing directory
@@ -182,23 +186,33 @@ in
         '';
       };
 
+      # the read-only files' mount points (0345), as root and in no namespace of its own, so nothing
+      # but this script touches the host user's tree as root. Not RemainAfterExit: host-theater
+      # requires it, so every start of host-theater, its automatic restarts too, runs it again
+      # first (its old processes gone, so nothing of the host user's runs in between)
+      systemd.services.host-readonly = lib.mkIf (readOnlyFiles != [ ]) {
+        description = "mount points for services' read-only files (0345)";
+        after = [ "host-tls.service" ];
+        before = [ "host-theater.service" ];
+        serviceConfig = { Type = "oneshot"; ExecStart = "${readOnlyMountPoints}"; };
+      };
+
       systemd.services.host-theater = {
         description = "the host's one Theater process: the root actor (0295)";
         wantedBy = [ "multi-user.target" ];
-        after = [ "network-online.target" "nftables.service" "host-tls.service" ];
+        after = [ "network-online.target" "nftables.service" "host-tls.service" ] ++ lib.optional (readOnlyFiles != [ ]) "host-readonly.service";
         wants = [ "network-online.target" ];
-        requires = [ "host-tls.service" ];
+        requires = [ "host-tls.service" ] ++ lib.optional (readOnlyFiles != [ ]) "host-readonly.service";
         restartTriggers = [ cfg.rootWasm cfg.rootManifest cfg.rootAllowlist ] ++ map (r: r.src) readOnlyFiles;
         serviceConfig = {
           # the key handler's directory (theater:simple/keys, theater #277; --key-dir, #281): keys the
           # host holds for actors that sign through it, never in any actor's filesystem path (lux).
           # theater refuses it unless it is a real directory, mode 700, owned by the host user.
           ExecStart = "${cfg.theater}/bin/theater spawn --key-dir /var/lib/host/keys /etc/host/root/manifest.toml";
-          # each service's read-only files (host.services.NAME.readOnly, 0345): their mount points,
-          # made as root ("+", outside the namespace); then each service's migration, as the host
-          # user, inside it (after the mount points: the namespace binds over them); and the files
-          # bound read-only over the mount points
-          ExecStartPre = lib.optional (readOnlyFiles != [ ]) "+${readOnlyMountPoints}" ++ migrations;
+          # each service's migration, as the host user, inside the namespace; and each service's
+          # read-only files (host.services.NAME.readOnly, 0345) bound read-only over the mount points
+          # host-readonly made
+          ExecStartPre = lib.mkIf (migrations != [ ]) migrations;
           BindReadOnlyPaths = map (r: "/etc/host/readonly/${r.svc}/${r.f}:/var/lib/host/${r.svc}/${r.f}") readOnlyFiles;
           Restart = "always";
           RestartSec = 2;
