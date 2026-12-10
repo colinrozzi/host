@@ -16,9 +16,18 @@
 let
   cfg = config.host;
   # each service's read-only files (host.services.NAME.readOnly), installed as root ("+") before
-  # theater starts: root-owned, 0644
-  readOnlyInstalls = lib.concatLists (lib.mapAttrsToList (svc: v: lib.mapAttrsToList (f: src:
-    "+${pkgs.coreutils}/bin/install -D -m 0644 -o root -g root ${src} /var/lib/host/${svc}/${f}") v.readOnly) cfg.services);
+  # theater starts: root-owned, 0644. A file in a subdirectory ("gate/gate-keys") gets that directory
+  # made first as the service's own (the host user's, 0700), so the service still writes beside it
+  readOnlyInstalls = lib.concatLists (lib.mapAttrsToList (svc: v: lib.concatLists (lib.mapAttrsToList (f: src:
+    lib.optional (dirOf f != ".") "+${pkgs.coreutils}/bin/install -d -m 0700 -o host -g host /var/lib/host/${svc}/${dirOf f}"
+    ++ [ "+${pkgs.coreutils}/bin/install -D -m 0644 -o root -g root ${src} /var/lib/host/${svc}/${f}" ]) v.readOnly)) cfg.services);
+  # each service's migrate script (host.services.NAME.migrate), as root ("+"), with coreutils and
+  # findutils on its path
+  migrations = lib.concatLists (lib.mapAttrsToList (svc: v: lib.optional (v.migrate != null)
+    "+${pkgs.writeShellScript "migrate-${svc}" ''
+      PATH=${lib.makeBinPath [ pkgs.coreutils pkgs.findutils ]}
+      ${builtins.readFile v.migrate}
+    ''}") cfg.services);
 in
 {
   options.host = {
@@ -53,6 +62,9 @@ in
         # NAME -> a file the host installs at /var/lib/host/<service>/NAME before theater starts,
         # root-owned and 0644: the service reads it and can't change it (its restrict, and the OS)
         readOnly = lib.mkOption { type = lib.types.attrsOf lib.types.path; default = { }; };
+        # a script run as root before theater starts, before the readOnly installs: moving a
+        # service's state between layouts (once; it must do nothing the next time)
+        migrate = lib.mkOption { type = lib.types.nullOr lib.types.path; default = null; };
       }; });
       default = { };
     };
@@ -142,8 +154,9 @@ in
           # host holds for actors that sign through it, never in any actor's filesystem path (lux).
           # theater refuses it unless it is a real directory, mode 700, owned by the host user.
           ExecStart = "${cfg.theater}/bin/theater spawn --key-dir /var/lib/host/keys /etc/host/root/manifest.toml";
-          # each service's read-only files (host.services.NAME.readOnly), installed as root ("+")
-          ExecStartPre = lib.mkIf (readOnlyInstalls != [ ]) readOnlyInstalls;
+          # each service's migration, then its read-only files (host.services.NAME.migrate,
+          # .readOnly), as root ("+")
+          ExecStartPre = lib.mkIf (migrations ++ readOnlyInstalls != [ ]) (migrations ++ readOnlyInstalls);
           Restart = "always";
           RestartSec = 2;
           User = "host";
