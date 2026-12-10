@@ -191,6 +191,9 @@ in
       # requires it, so every start of host-theater, its automatic restarts too, runs it again
       # first (its old processes gone, so nothing of the host user's runs in between)
       systemd.services.host-readonly = lib.mkIf (readOnlyFiles != [ ]) {
+        # safe only while no host-user process runs between this and host-theater's namespace
+        # setup: keep host-theater's default KillMode (control-group), and nothing else as User=host
+        # but host-tls, ordered before this (lux, README)
         description = "mount points for services' read-only files (0345)";
         after = [ "host-tls.service" ];
         before = [ "host-theater.service" ];

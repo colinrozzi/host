@@ -61,7 +61,11 @@ root.wasm and its manifest.toml in /etc/host/root, and runs it with
   a symlinked directory anywhere on the way fails the start. That walk is its
   own unit, host-readonly, run before every start of host-theater: systemd
   makes a bind mount's destination itself, following symlinks, even for a "+"
-  ExecStartPre (systemd 262 src/core/namespace.c, exec-invoke.c; 12-10). To
+  ExecStartPre (systemd 262 src/core/namespace.c, exec-invoke.c; 12-10). It
+  relies on no host-user process running between host-readonly and
+  host-theater's namespace setup: keep host-theater's default KillMode
+  (control-group) and run nothing else as User=host but host-tls, a oneshot
+  ordered before host-readonly (lux). To
   change one on a running host for a test, write the /etc copy (the same
   inode is bound); a rebuild restarts the unit.
 - **Reaching it** (0298): root's one listener, 7900, is TLS only, and every
