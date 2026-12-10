@@ -385,16 +385,15 @@ pkgs.testers.runNixOSTest {
 
         with subtest("field's three packages' state moves into field-node's layout, once (0343)"):
             # field's layout, made from this store: the store at the top of field-node/, the peer's
-            # cursors in field-peer/peers, the gate's state in field-gate/gate; then a start
+            # cursors in field-peer/peers; then a start. (The gate's state isn't moved: a gate
+            # clears it at its start)
             server.succeed("systemctl stop host-theater")
             before = server.succeed("cd /var/lib/host/field-node/node && find events -type f | sort")
             assert before.strip(), "no events to move"
             server.succeed(
-                "cd /var/lib/host && install -d -m 0700 -o host -g host field-peer field-gate"
-                " && mkdir -p field-node/peer/peers field-node/gate/gate"
-                " && echo vm > field-node/peer/peers/vm-cursor && echo vm > field-node/gate/gate/vm-state"
-                " && mv field-node/peer/peers field-peer/peers && mv field-node/gate/gate field-gate/gate"
-                " && rm -rf field-node/peer field-node/gate"
+                "cd /var/lib/host && install -d -m 0700 -o host -g host field-peer"
+                " && mkdir -p field-node/peer/peers && echo vm > field-node/peer/peers/vm-cursor"
+                " && mv field-node/peer/peers field-peer/peers && rm -rf field-node/peer field-node/gate"
                 " && mv field-node/node field-node.old && mv field-node.old/* field-node/ && rmdir field-node.old")
             # the store's name file, node, at the top as in field's layout (store.wisp field-start)
             server.succeed("test -d /var/lib/host/field-node/events && test -f /var/lib/host/field-node/node")
@@ -404,15 +403,14 @@ pkgs.testers.runNixOSTest {
             server.succeed("systemctl start host-theater")
             server.wait_until_succeeds(f"{jsince} | grep -q 'root: listening on'", timeout=180)
             journal = server.succeed(jsince)
-            for what in ("store moved to /var/lib/host/field-node/node", "peer cursors moved to /var/lib/host/field-node/peer/peers",
-                         "gate state moved to /var/lib/host/field-node/gate/gate"):
+            for what in ("store moved to /var/lib/host/field-node/node", "peer cursors moved to /var/lib/host/field-node/peer/peers"):
                 assert f"field-node-migrate: field's {what}" in journal, f"no move: {what}"
             after = server.succeed("cd /var/lib/host/field-node/node && find events -type f | sort")
             missing = set(before.split()) - set(after.split())
             assert not missing, f"events lost in the move: {sorted(missing)[:5]}"
-            server.succeed("test -s /var/lib/host/field-node/peer/peers/vm-cursor && test -s /var/lib/host/field-node/gate/gate/vm-state")
+            server.succeed("test -s /var/lib/host/field-node/peer/peers/vm-cursor")
             assert server.succeed("cat /var/lib/host/field-node/node/node").strip() == "server2-node"
-            server.fail("test -e /var/lib/host/field-node/events || test -e /var/lib/host/field-peer/peers || test -e /var/lib/host/field-gate/gate")
+            server.fail("test -e /var/lib/host/field-node/events || test -e /var/lib/host/field-peer/peers")
             for d in ("node", "peer", "gate"):
                 assert server.succeed(f"stat -c '%U %a' /var/lib/host/field-node/{d}").strip() == "host 700", f"field-node/{d}"
             # the node serves the moved store, and admits and pulls again
@@ -422,7 +420,7 @@ pkgs.testers.runNixOSTest {
             # a second start moves nothing
             server.succeed("systemctl restart host-theater")
             server.wait_until_succeeds(f"{jsince} | grep -c 'root: listening on' | grep -qx 2", timeout=180)
-            assert server.succeed(f"{jsince} | grep -c 'field-node-migrate:'").strip() == "3", "a second start moved something"
+            assert server.succeed(f"{jsince} | grep -c 'field-node-migrate:'").strip() == "2", "a second start moved something"
             server.wait_for_open_port(7800)
 
     if has_root:
