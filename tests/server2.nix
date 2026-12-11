@@ -710,7 +710,8 @@ pkgs.testers.runNixOSTest {
             server.succeed("systemd-run --unit=acme-stub python3 -m http.server 8402 --bind 127.0.0.1 --directory /run/acme-stub")
             server.wait_for_open_port(8402)
             r = client.succeed(f"{web} http /.well-known/acme-challenge/vmtoken")
-            assert r.startswith("HTTP/1.1 200") and "vm-token-answer" in r, r[:300]
+            # (relayed as lego's stand-in answers it: python's http.server says HTTP/1.0)
+            assert r.split(" ", 2)[1] == "200" and "vm-token-answer" in r, r[:300]
             r = client.succeed(f"{web} http /.well-known/acme-challenge/../acme-challenge/vmtoken")
             assert "vm-token-answer" not in r, r[:300]
             server.succeed("systemctl stop acme-stub")
