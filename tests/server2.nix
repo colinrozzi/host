@@ -267,7 +267,7 @@ let
   #   cert                prints the sha256 of the served certificate (DER)
   #   http PATH           a plain GET to :80; prints the whole response
   #   silent              TLS, then nothing; prints the first line answered and the seconds it took
-  #   cap N               holds N connections open, then GETs / on one more; prints its first line
+  #   cap N               holds N connections open, then opens one more; prints the first line it gets
   webClient = pkgs.writeText "web-client.py" ''
     import base64, hashlib, hmac, socket, ssl, struct, sys, time
     HOST = "server2.test"
@@ -281,7 +281,7 @@ let
                 d = s.recv(65536)
                 if not d: break
                 out += d
-        except (socket.timeout, ssl.SSLError): pass
+        except OSError: pass
         return out
     def send(s, raw):
         s.sendall(raw); r = read_all(s); s.close(); return r
@@ -311,13 +311,15 @@ let
     elif mode == "cap":
         held = [tls() for _ in range(int(sys.argv[2]))]
         time.sleep(1)
-        print(get("/").split(b"\r\n", 1)[0].decode(errors="replace"))
+        # the one past the cap is answered at once, before any request, then closed
+        s = tls(); print(read_all(s).split(b"\r\n", 1)[0].decode(errors="replace")); s.close()
   '';
-  # lux's reach check (0348): a probe with the public viewer's tcp block exactly (connect to the
-  # node's public door only) tries each loopback port the host listens on, and writes what happened
-  # into its own directory, for the test to read; every one but 7801 must be refused by its grant
+  # lux's reach check (0348): a probe in the public viewer's place, with its tcp block exactly
+  # (connect to the node's public door only) and its directory (root holds no other), tries each
+  # loopback port the host listens on and writes what happened there, for the test to read; every
+  # one but 7801 must be refused by its grant
   netProbeWisp = pkgs.writeText "net.wisp" ''
-    (define OUT "var/lib/host/probe-net/result")
+    (define OUT "var/lib/host/viewer-public/probe-net-result")
     (define r (lambda (x) (match x ((ok c) (begin (tcp-close c) "allowed")) ((err e) "denied"))))
     (define try (lambda (a) (fs-append OUT (string-append a " " (r (tcp-connect a)) "\n"))))
     (fs-write OUT "")
@@ -368,8 +370,8 @@ let
     read = true
     write = true
     execute = false
-    allowed_paths = ["/var/lib/host/probe-net"]
-    write_paths = ["/var/lib/host/probe-net"]
+    allowed_paths = ["/var/lib/host/viewer-public"]
+    write_paths = ["/var/lib/host/viewer-public"]
 
     [permission_policy.runtime]
     type = "disallow"
@@ -741,7 +743,7 @@ pkgs.testers.runNixOSTest {
             ask = f"root --host server --connect server:7900 --pin {pin} --key ${testKeys}/vmop.key --as vmop"
             out = client.succeed(f"{ask} start probe-net")
             assert out.startswith("ok "), out
-            status, res = server.execute("timeout 30 sh -c 'until grep -qx done /var/lib/host/probe-net/result 2>/dev/null; do sleep 1; done'; cat /var/lib/host/probe-net/result")
+            status, res = server.execute("timeout 30 sh -c 'until grep -qx done /var/lib/host/viewer-public/probe-net-result 2>/dev/null; do sleep 1; done'; cat /var/lib/host/viewer-public/probe-net-result")
             assert res.strip().endswith("done"), f"the net probe stopped: {res!r}"
             got = dict(l.split(" ", 1) for l in res.strip().splitlines()[:-1])
             want = {"127.0.0.1:7801": "allowed", "127.0.0.1:7800": "denied", "127.0.0.1:7802": "denied", "127.0.0.1:8090": "denied",
