@@ -434,7 +434,13 @@ pkgs.testers.runNixOSTest {
         # root's autostarts settle first (each child compiles its wasm; a login racing them stalled
         # the driver), so later subtests run on a steady server
         # root listens only after all its autostarts, so wait for that line
-        server.wait_until_succeeds("journalctl -u host-theater --no-pager | grep -q 'root: listening on'", timeout=180)
+        # (on a timeout, the machine's memory and the process's threads first, to tell a stall from a
+        # shortage)
+        try:
+            server.wait_until_succeeds("journalctl -u host-theater --no-pager | grep -q 'root: listening on'", timeout=180)
+        except Exception:
+            print(server.execute("free -m; cat /proc/pressure/memory /proc/pressure/cpu; p=$(systemctl show -p MainPID --value host-theater); grep -E 'VmRSS|VmHWM|Threads' /proc/$p/status; top -b -H -n1 -p $p | head -30")[1])
+            raise
     client.wait_for_unit("multi-user.target")
 
     with subtest("ssh: keys only, root by key"):
