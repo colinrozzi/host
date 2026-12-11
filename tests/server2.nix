@@ -484,6 +484,11 @@ pkgs.testers.runNixOSTest {
             props = server.succeed("systemctl show host-theater -p User -p NoNewPrivileges -p ProtectSystem -p ProtectHome -p PrivateTmp")
             for want in ("User=host", "NoNewPrivileges=yes", "ProtectSystem=strict", "ProtectHome=yes", "PrivateTmp=yes"):
                 assert want in props, props
+            # its one capability: binding the front's 443 and 80 (0348)
+            caps = server.succeed("systemctl show host-theater -p CapabilityBoundingSet -p AmbientCapabilities")
+            assert caps.split() == ["CapabilityBoundingSet=cap_net_bind_service", "AmbientCapabilities=cap_net_bind_service"], caps
+            eff = server.succeed("grep CapEff /proc/$(systemctl show -p MainPID --value host-theater)/status").split()[1]
+            assert int(eff, 16) == 1 << 10, f"theater's effective capabilities are {eff}"
             # the running process's soft limit, not just the unit's (0340: 1024 ran out)
             nofile = server.succeed("grep 'open files' /proc/$(systemctl show -p MainPID --value host-theater)/limits").split()
             assert nofile[3:5] == ["65536", "65536"], nofile

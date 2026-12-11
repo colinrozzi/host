@@ -82,6 +82,8 @@
         host.services.viewer-private = { package = fieldViewer; manifest = ./hosts/server2/manifests/viewer-private.toml; };
         # lego answers HTTP-01 on loopback; the front's redirect holds :80 and proxies challenges to it
         host.acmeListenHTTP = "127.0.0.1:8402";
+        # the front binds 443 and 80, so host-theater holds CAP_NET_BIND_SERVICE (and nothing more)
+        host.lowPorts = true;
         # root's autostart, in this order: the web node's children first and the field node last, so
         # the node's own children (its doors, peer and gate) spawn after root's spawns are done. Two
         # spawns at once, root's and the node's, hung both inits in host #32's VM test (theater

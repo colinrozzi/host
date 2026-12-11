@@ -82,6 +82,9 @@ in
     rootAllowlist = lib.mkOption { type = lib.types.nullOr lib.types.path; default = null;
       description = "root's allowlist: NAME PUBKEY RIGHT... per line (colinrozzi/root README)"; };
     controlPort = lib.mkOption { type = lib.types.port; default = 7900; };
+    # whether some service listens below 1024 (0348: the front on 443 and 80): host-theater then gets
+    # CAP_NET_BIND_SERVICE, its only capability; which actor may listen where is still each manifest's
+    lowPorts = lib.mkOption { type = lib.types.bool; default = false; };
     # the children root starts at its own start, in order (root's initial_state autostart=): null
     # keeps the line root's manifest carries. A host names its own services here (0348). Root starts
     # each by name exactly as `start NAME` does, so this grants nothing a manifest doesn't
@@ -278,8 +281,10 @@ in
           RestrictNamespaces = true;
           RestrictRealtime = true;
           LockPersonality = true;
-          CapabilityBoundingSet = "";
-          AmbientCapabilities = "";
+          # binding a port below 1024 and nothing else (0348: the front's 443 and 80, which root
+          # grants only to the front's manifests); none without such a listener
+          CapabilityBoundingSet = if cfg.lowPorts then "CAP_NET_BIND_SERVICE" else "";
+          AmbientCapabilities = if cfg.lowPorts then "CAP_NET_BIND_SERVICE" else "";
           SystemCallArchitectures = "native";
           RestrictAddressFamilies = [ "AF_INET" "AF_INET6" "AF_UNIX" ];
           UMask = "0077";
