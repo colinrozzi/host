@@ -82,12 +82,22 @@ in
     rootAllowlist = lib.mkOption { type = lib.types.nullOr lib.types.path; default = null;
       description = "root's allowlist: NAME PUBKEY RIGHT... per line (colinrozzi/root README)"; };
     controlPort = lib.mkOption { type = lib.types.port; default = 7900; };
+    # whether some service listens below 1024 (0348: the front on 443 and 80): host-theater then gets
+    # CAP_NET_BIND_SERVICE, its only capability; which actor may listen where is still each manifest's
+    lowPorts = lib.mkOption { type = lib.types.bool; default = false; };
+    # the children root starts at its own start, in order (root's initial_state autostart=): null
+    # keeps the line root's manifest carries. A host names its own services here (0348). Root starts
+    # each by name exactly as `start NAME` does, so this grants nothing a manifest doesn't
+    rootAutostart = lib.mkOption { type = lib.types.nullOr (lib.types.strMatching "[a-z0-9-]+(,[a-z0-9-]+)*"); default = null; };
     # A CA certificate for this name (0308, option A): issued and renewed by HTTP-01 on port 80
     # (lego's own listener, only while it issues or renews), into /var/lib/acme/<name>, readable by
     # the host group. Nothing uses it yet: root keeps its self-signed certificate until root, the
     # gate, hosts and root's client move to CA + name in one step (after theater 0325; tova).
     acmeDomain = lib.mkOption { type = lib.types.nullOr lib.types.str; default = null; };
     acmeEmail = lib.mkOption { type = lib.types.nullOr lib.types.str; default = null; };
+    # where lego's HTTP-01 listener binds while it issues or renews: ":80" by default; once the
+    # front holds :80 (0348), a loopback port its redirect proxies /.well-known/acme-challenge/ to
+    acmeListenHTTP = lib.mkOption { type = lib.types.str; default = ":80"; };
     # Serve that certificate (the one-step switch after theater 0325, tova): acme's key and fullchain
     # are bound read-only at /var/lib/host/tls/{key,cert}.pem, root's server_tls, in host-theater's
     # namespace (0346; outside it those are empty mount points), which the gate serves too (theater
@@ -97,13 +107,16 @@ in
     # must verify by CA + name first.
     acmeServe = lib.mkOption { type = lib.types.bool; default = false; };
     # services root starts by name (0307): NAME -> { package = the wasm; manifest = its manifest,
-    # package = "@PACKAGE@" }. Each wasm goes to /etc/host/packages/NAME.wasm and its manifest, with
+    # package = "@PACKAGE@"; substitute = { "@NAME@" = value; } for its other site values (0348) }. Each wasm goes to /etc/host/packages/NAME.wasm and its manifest, with
     # that path filled in, to /etc/host/manifests/NAME.toml (root resolves a name there only); both
     # root-owned, read-only to the host user. Their state is /var/lib/host/NAME (the host user's).
     services = lib.mkOption {
       type = lib.types.attrsOf (lib.types.submodule { options = {
         package = lib.mkOption { type = lib.types.path; };
         manifest = lib.mkOption { type = lib.types.path; };
+        # more of the manifest's @NAMES@ and their values, filled in with @PACKAGE@ (0348: a host
+        # name or a key that the VM test gives its own)
+        substitute = lib.mkOption { type = lib.types.attrsOf lib.types.str; default = { }; };
         # NAME -> a file the service sees at /var/lib/host/<service>/NAME, root-owned and 0644,
         # bind-mounted read-only from /etc/host/readonly (0345): it reads it and can't change or
         # replace it (its restrict, and the OS)
@@ -118,8 +131,13 @@ in
 
   config = lib.mkMerge [
     {
+      # a substitute NAME is @UPPER_CASE@, and never @PACKAGE@, which the module fills in
+      assertions = lib.concatLists (lib.mapAttrsToList (svc: v: map (k: {
+        assertion = builtins.match "@[A-Z][A-Z0-9_]*@" k != null && k != "@PACKAGE@";
+        message = "host.services.${svc}.substitute.\"${k}\": an @UPPER_CASE@ name other than @PACKAGE@";
+      }) (lib.attrNames v.substitute)) cfg.services)
       # a readOnly NAME is relative names only, so the mount-point walk has every directory to check
-      assertions = map (r: {
+      ++ map (r: {
         assertion = lib.all (c: builtins.match "[A-Za-z0-9_][A-Za-z0-9._-]*" c != null) (lib.splitString "/" r.f)
           && builtins.match "[A-Za-z0-9_][A-Za-z0-9._-]*" r.svc != null;
         message = "host.services.${r.svc}.readOnly.\"${r.f}\": a relative path of plain names (no /, ., .. or empty parts)";
@@ -133,7 +151,8 @@ in
       environment.etc = { "host/manifests/.keep".text = ""; }
         // lib.mapAttrs' (name: svc: lib.nameValuePair "host/packages/${name}.wasm" { source = svc.package; }) cfg.services
         // lib.mapAttrs' (name: svc: lib.nameValuePair "host/manifests/${name}.toml" {
-             text = lib.replaceStrings [ "@PACKAGE@" ] [ "/etc/host/packages/${name}.wasm" ] (builtins.readFile svc.manifest);
+             text = lib.replaceStrings ([ "@PACKAGE@" ] ++ lib.attrNames svc.substitute)
+               ([ "/etc/host/packages/${name}.wasm" ] ++ lib.attrValues svc.substitute) (builtins.readFile svc.manifest);
            }) cfg.services
         # services' read-only files (0345): copied, root-owned, so a test may write one in place
         // lib.listToAttrs (map (r: lib.nameValuePair "host/readonly/${r.svc}/${r.f}" {
@@ -156,9 +175,15 @@ in
     }
     (lib.mkIf (cfg.rootWasm != null) {
       environment.etc."host/root/root.wasm".source = cfg.rootWasm;
-      environment.etc."host/root/manifest.toml".text = lib.replaceStrings
-        [ "@ROOT_WASM@" "@HOST_NAME@" ] [ "/etc/host/root/root.wasm" config.networking.hostName ]
-        (builtins.readFile cfg.rootManifest);
+      environment.etc."host/root/manifest.toml".text = let
+        text = lib.replaceStrings
+          [ "@ROOT_WASM@" "@HOST_NAME@" ] [ "/etc/host/root/root.wasm" config.networking.hostName ]
+          (builtins.readFile cfg.rootManifest);
+        # the host's own autostart line, in place of the one root's manifest carries
+        lines = lib.splitString "\n" text;
+      in if cfg.rootAutostart == null then text else
+        assert lib.length (lib.filter (lib.hasPrefix "autostart=") lines) == 1;
+        lib.concatStringsSep "\n" (map (l: if lib.hasPrefix "autostart=" l then "autostart=${cfg.rootAutostart}" else l) lines);
       environment.etc."host/root/allowlist".source = cfg.rootAllowlist;
 
       # root's TLS certificate and key, made once, as the host user, in its state dir (the key
@@ -256,8 +281,10 @@ in
           RestrictNamespaces = true;
           RestrictRealtime = true;
           LockPersonality = true;
-          CapabilityBoundingSet = "";
-          AmbientCapabilities = "";
+          # binding a port below 1024 and nothing else (0348: the front's 443 and 80, which root
+          # grants only to the front's manifests); none without such a listener
+          CapabilityBoundingSet = if cfg.lowPorts then "CAP_NET_BIND_SERVICE" else "";
+          AmbientCapabilities = if cfg.lowPorts then "CAP_NET_BIND_SERVICE" else "";
           SystemCallArchitectures = "native";
           RestrictAddressFamilies = [ "AF_INET" "AF_INET6" "AF_UNIX" ];
           UMask = "0077";
@@ -279,7 +306,7 @@ in
         email = cfg.acmeEmail;
         # HTTP-01 by lego's own listener: port 80 answers only while it issues or renews (tova,
         # lux: no DNS token, which could take over the zone)
-        listenHTTP = ":80";
+        listenHTTP = cfg.acmeListenHTTP;
         # readable by host-theater for the later switch; no actor's filesystem reaches it (the VM
         # test's reaches() list)
         group = "host";
@@ -287,7 +314,8 @@ in
         # copies nothing into the host user's tree), from acme-order-renew-NAME's post-run, --no-block
         reloadServices = lib.mkIf cfg.acmeServe [ "host-theater.service" ];
       };
-      # opened for ACME only; nothing else listens on 80 (colin approves this with the domain)
+      # opened for ACME (colin approved it with the domain); since 0348 the front's redirect holds it,
+      # and proxies the challenges to lego at acmeListenHTTP
       networking.firewall.allowedTCPPorts = [ 80 ];
     })
   ];

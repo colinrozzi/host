@@ -1,0 +1,61 @@
+# colin's login on server2 (0348): login.wasm from colinrozzi/front's release v0.1.0, on loopback only
+# (127.0.0.1:8090); the front routes /login and /logout to it. It holds what the public front must
+# not: the session-signing key (front-session) and the TOTP secret (front-totp), both in the key
+# handler, so neither enters the actor, and the scrypt hash of colin's password in
+# /var/lib/host/login/hash, its only directory (it also keeps totp-last there, and session.pub, the
+# signing key's public half, which the front's manifest takes). colin writes the hash and
+# /var/lib/host/keys/front-totp.totp (README, "The front"). Every block stated.
+#   @HOST@ the cookie's host (host.acmeDomain)
+name = "login"
+version = "0.1.0"
+package = "@PACKAGE@"
+initial_state = "start login.wisp\narg listen 127.0.0.1:8090\narg host @HOST@\narg key front-session\narg totp front-totp\narg days 7\narg dir var/lib/host/login"
+
+[[handler]]
+type = "self"
+
+[[handler]]
+type = "tcp"
+allowed_listen = ["127.0.0.1:8090"]
+allowed_connect = []
+max_connections = 32
+
+[[handler]]
+type = "timer"
+
+# the session nonce
+[[handler]]
+type = "random"
+
+[[handler]]
+type = "keys"
+keys = ["front-session", "front-totp"]
+
+[[handler]]
+type = "filesystem"
+path = "/"
+
+[[handler]]
+type = "process"
+allowed_programs = []
+max_processes = 0
+
+# no messages, from any actor, and no lifecycle (lux)
+[[handler]]
+type = "message-server"
+senders = []
+
+[[handler]]
+type = "lifecycle"
+
+[permission_policy.file_system]
+type = "restrict"
+[permission_policy.file_system.config]
+read = true
+write = true
+execute = false
+allowed_paths = ["/var/lib/host/login"]
+write_paths = ["/var/lib/host/login"]
+
+[permission_policy.runtime]
+type = "disallow"

@@ -1,0 +1,6 @@
+# The public half of the login's session-signing key, front-session (0348): the front verifies
+# session cookies with it (front.toml's @SESSION_KEY@). The key is made on server2, in the key
+# handler's directory, by the login at its first start, which writes this public half to
+# /var/lib/host/login/session.pub; colin copies that line here (README, "The front"). Until then the
+# front refuses to start (not 64 hex digits), so :443 serves nothing.
+unset

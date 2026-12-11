@@ -1,0 +1,6 @@
+# The scopes server2 serves to anyone (0348): field-node's public door (127.0.0.1:7801) reads this
+# file at start, bound read-only at /var/lib/host/field-node/node/public-scopes, and the public
+# viewer (viewer-public's arg scopes) serves the same list. One prefix a line, matched on whole
+# segments ("public" covers public and public/x, never publicity); never private or under it. An
+# empty list serves nothing. Adding a prefix publishes every event under it: colin's call.
+public

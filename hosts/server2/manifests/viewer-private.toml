@@ -1,0 +1,56 @@
+# server2's private field viewer (0348): field-viewer.wasm from colinrozzi/field-view's release
+# v0.1.0. It serves every scope the node shares (never private/), behind colin's login at the front,
+# at /personal: the page, /live (SSE) and /live/snapshot. It reads the field node only through its
+# reader door, 127.0.0.1:7802, which serves every scope but private/, and never writes: no viewer
+# names the node's own door, 7800, which admits. It listens on loopback only (127.0.0.1:8096, the
+# front's route to it), holds no key, runs nothing, and writes only its state, /var/lib/host/viewer-
+# private. Every block stated.
+name = "viewer-private"
+version = "0.1.0"
+package = "@PACKAGE@"
+initial_state = "start package-start.wisp\narg listen 127.0.0.1:8096\narg node 127.0.0.1:7802\narg base /personal\narg dir var/lib/host/viewer-private/\narg scopes *"
+
+[[handler]]
+type = "self"
+
+[[handler]]
+type = "timer"
+
+[[handler]]
+type = "tcp"
+allowed_listen = ["127.0.0.1:8096"]
+allowed_connect = ["127.0.0.1:7802"]
+max_connections = 64
+
+[[handler]]
+type = "filesystem"
+path = "/"
+
+[[handler]]
+type = "process"
+allowed_programs = []
+max_processes = 0
+
+[[handler]]
+type = "keys"
+keys = []
+
+# no messages, from any actor, and no lifecycle (lux)
+[[handler]]
+type = "message-server"
+senders = []
+
+[[handler]]
+type = "lifecycle"
+
+[permission_policy.file_system]
+type = "restrict"
+[permission_policy.file_system.config]
+read = true
+write = true
+execute = false
+allowed_paths = ["/var/lib/host/viewer-private"]
+write_paths = ["/var/lib/host/viewer-private"]
+
+[permission_policy.runtime]
+type = "disallow"
