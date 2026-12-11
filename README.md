@@ -213,3 +213,44 @@ previous generation, whatever this checkout holds. Then fix forward with a PR.
 2. `nix build .#checks.x86_64-linux.root .#checks.x86_64-linux.server2`: the
    root actor and the VM test on the new theater.
 3. A PR with the lock change (lux reviews). Once it's merged, `bin/deploy`.
+
+## The web node (0348): the front, colin's login and the field viewers
+
+Five more of root's children, each from a reviewed manifest in hosts/server2/manifests and a
+package pinned by sha256 (flake.nix), started by root's autostart:
+
+- **front** (colinrozzi/front's front.wasm, front mode): the one actor on :443. TLS with root's
+  certificate (acme's Let's Encrypt certificate, bound read-only at root's server_tls paths, 0346),
+  routing on server2.colinrozzi.com: `/` to the public viewer, `/login` and `/logout` to the
+  login, `/personal` to the private viewer, only with a session the login signed. Its limits
+  are the front's (its README): head 10 s, body and first byte 30 s, 16 connections from one
+  source, a 1 s connect deadline.
+- **front-redirect** (the same package, redirect mode): :80. It answers 308 to https and
+  serves nothing else, except ACME's HTTP-01 challenges, which it proxies to lego on
+  127.0.0.1:8402 (`host.acmeListenHTTP`), so the certificate renews while the front holds :80.
+- **login** (front's login.wasm): loopback 127.0.0.1:8090. It holds the session-signing key
+  (`front-session`) and the TOTP secret (`front-totp`) in the key handler, and colin's password
+  hash in /var/lib/host/login/hash.
+- **viewer-public** and **viewer-private** (colinrozzi/field-view's field-viewer.wasm):
+  loopback 127.0.0.1:8095 and 8096. Each reads the field node through a read-only door of the
+  node's: the public one (127.0.0.1:7801) serves only the scopes in hosts/server2/public-scopes,
+  and the reader (127.0.0.1:7802) every scope but private/. Neither door admits anything, and
+  no viewer can connect to the node's own door (7800). So a request without a login reaches
+  only the public scopes, even if the public viewer's own filter (the same list, its second
+  layer) had a bug.
+
+Ports: 443 is open in the firewall (colin's OK, 12-11), and 80 already was (ACME). The login,
+the viewers and the node's doors are loopback only.
+
+**colin's steps on server2, once** (as root over ssh):
+
+1. Deploy. The login starts, makes `front-session` in the key directory and writes its
+   public half to /var/lib/host/login/session.pub. The front refuses to start until step 2.
+2. Copy that line into hosts/server2/front-session.pub, then review, merge and deploy.
+3. Write the TOTP secret, base32, to /var/lib/host/keys/front-totp.totp (owner host, 600),
+   and add it to your authenticator.
+4. Write the password's scrypt line (`(scrypt-hash "...")` in a theater-repl session) to
+   /var/lib/host/login/hash (owner host, 600).
+
+To end every session, raise the front's `not-before` arg in front.toml, or delete
+front-session.key and repeat steps 1 and 2.

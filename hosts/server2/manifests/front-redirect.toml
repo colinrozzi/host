@@ -1,0 +1,48 @@
+# server2's :80 (0348): front.wasm from colinrozzi/front's release v0.1.0 in its redirect mode. Plain
+# HTTP: 308 to https://@HOST@<path> and nothing else, except an HTTP-01 challenge (GET
+# /.well-known/acme-challenge/<token> for @HOST@), which it proxies to lego on 127.0.0.1:8402
+# (host.acmeListenHTTP), so the certificate renews while the front holds :80. Every block stated.
+#   @HOST@ the certificate's name (host.acmeDomain)
+name = "front-redirect"
+version = "0.1.0"
+package = "@PACKAGE@"
+initial_state = "start front.wisp\narg mode redirect\narg listen 0.0.0.0:80\narg acme 8402\narg routes 1\narg route-1 @HOST@ / 8095 public"
+
+[[handler]]
+type = "self"
+
+[[handler]]
+type = "tcp"
+allowed_listen = ["0.0.0.0:80"]
+allowed_connect = ["127.0.0.1:8402"]
+max_connections = 256
+idle_timeout_secs = 120
+connect_timeout_secs = 1
+
+[[handler]]
+type = "timer"
+
+[[handler]]
+type = "filesystem"
+path = "/"
+
+[[handler]]
+type = "process"
+allowed_programs = []
+max_processes = 0
+
+[[handler]]
+type = "keys"
+keys = []
+
+[permission_policy.file_system]
+type = "restrict"
+[permission_policy.file_system.config]
+read = false
+write = false
+execute = false
+allowed_paths = []
+write_paths = []
+
+[permission_policy.runtime]
+type = "disallow"

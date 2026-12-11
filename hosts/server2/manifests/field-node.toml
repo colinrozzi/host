@@ -1,12 +1,13 @@
-# server2's field node (0343): field-node.wasm from colinrozzi/field-node's release v0.1.0, one entry
+# server2's field node (0343, 0348): field-node.wasm from colinrozzi/field-node's release v0.2.0, one entry
 # actor (its src/entry.wisp) that starts the node's three parts as its children: the node (the store
-# and its seen chain, signed server2-node, behind its door on 127.0.0.1:7800), the peer (server3 both
+# and its seen chain, signed server2-node, behind its door on 127.0.0.1:7800, and its two read-only
+# doors, 127.0.0.1:7801 for the public scopes and 127.0.0.1:7802 for every scope but private/), the peer (server3 both
 # ways through server3's gate, answering its challenge with server2-peer) and the gate (TLS on
 # 0.0.0.0:7443 with root's certificate, signing its nonces with server2-gate, letting in only
 # gate-keys' peers). Written by the release's field-node-manifest from its field-node.toml (the
 # template the package is bundled against) and server2's site values (field-node docs/HOST.md):
 #   field-node-manifest --package @PACKAGE@ --root / --dir var/lib/host/field-node \
-#     --name server2-node --listen 127.0.0.1:7800 \
+#     --name server2-node --listen 127.0.0.1:7800 --public 127.0.0.1:7801 --reader 127.0.0.1:7802 \
 #     --peer server3=tls:new.colinrozzi.com:new.colinrozzi.com:7443:server2-peer \
 #     --gate 0.0.0.0:7443 --gate-key server2-gate \
 #     --cert /var/lib/host/tls/cert.pem --tls-key /var/lib/host/tls/key.pem
@@ -15,11 +16,12 @@
 # uses none of them itself but the runtime (to spawn its three), lifecycle (to watch them) and
 # messages from them. The entry gives each child only its part (field-node README, "Grants"): the
 # node <dir>/node, the peer <dir>/peer, the gate read <dir>/gate and write <dir>/gate/gate, where
-# gate-keys is installed read-only by the host (host.services.field-node.readOnly).
+# gate-keys is installed read-only by the host (host.services.field-node.readOnly), as is the public
+# doors' prefix list, node/public-scopes (0348: hosts/server2/public-scopes, reviewed here).
 name = "field-node"
-version = "0.1.0"
+version = "0.2.0"
 package = "@PACKAGE@"
-initial_state = "start entry.wisp\narg root /\narg dir var/lib/host/field-node\narg package @PACKAGE@\narg parts node,peer,gate\narg name server2-node\narg listen 127.0.0.1:7800\narg peers server3=tls:new.colinrozzi.com:new.colinrozzi.com:7443:server2-peer\narg ca-cert -\narg gate 0.0.0.0:7443\narg gate-key server2-gate\narg cert /var/lib/host/tls/cert.pem\narg tls-key /var/lib/host/tls/key.pem"
+initial_state = "start entry.wisp\narg root /\narg dir var/lib/host/field-node\narg package @PACKAGE@\narg parts node,peer,gate\narg name server2-node\narg listen 127.0.0.1:7800\narg public 127.0.0.1:7801\narg reader 127.0.0.1:7802\narg peers server3=tls:new.colinrozzi.com:new.colinrozzi.com:7443:server2-peer\narg ca-cert -\narg gate 0.0.0.0:7443\narg gate-key server2-gate\narg cert /var/lib/host/tls/cert.pem\narg tls-key /var/lib/host/tls/key.pem"
 
 [[handler]]
 type = "self"
@@ -44,7 +46,7 @@ type = "runtime"
 
 [[handler]]
 type = "tcp"
-allowed_listen = ["127.0.0.1:7800", "0.0.0.0:7443"]
+allowed_listen = ["127.0.0.1:7800", "127.0.0.1:7801", "127.0.0.1:7802", "0.0.0.0:7443"]
 allowed_connect = ["127.0.0.1:7800", "new.colinrozzi.com:7443"]
 server_tls = { enabled = true, cert = "/var/lib/host/tls/cert.pem", key = "/var/lib/host/tls/key.pem", auto_handshake = false }
 client_tls = { enabled = true, skip_verify = false, auto_handshake = false }

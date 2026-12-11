@@ -21,6 +21,14 @@
 #   - the gate (0308): listed keys in, others out, neither a silent client nor a slow reader holds it
 #   - stopping the entry stops its children: the door's and the gate's ports close, the peer stops
 #     dialing the door; started again, it serves the same store
+#   - the web node (0348), with test secrets in place of colin's: root starts the front (:443), its
+#     redirect (:80), the login and the two viewers. The node's read-only doors serve only theirs
+#     (7801 the public scopes, 7802 all but private/) and admit nothing; the public page is served
+#     over https with acme's certificate, its data only the public scopes; a private route is
+#     refused without a login and served after it, all but private/; :80 redirects, and only ACME
+#     challenges reach lego's loopback port; each viewer's manifest names only its door, and a probe
+#     with the public viewer's tcp block reaches nothing else; the front's listener answers others
+#     while a silent client waits out its 10 s deadline, and a 17th connection from one source gets 503
 { pkgs, modules, hasRoot, rootClient }:
 let
   ssh-keys = import "${pkgs.path}/nixos/tests/ssh-keys.nix" pkgs;
@@ -188,6 +196,193 @@ let
     s.sendall(b"head\n")
     print(f.readline().decode().strip())
   '';
+  # the web node's test secrets (0348), in place of colin's, which are made on server2: the login's
+  # session key from a fixed seed (its public half, the front's session-key, is ed25519 of seed 7,
+  # checked against what the login writes), RFC 6238's TOTP secret, and the scrypt line of
+  # "vm password" (N 32768, r 8, p 1, a salt of 16 0x01 bytes, as scrypt-hash writes it)
+  webSessionPub = "3ee2a8a7283cb2fd728943daa127ef09e483071a8b4bc699ba4522f09b14cfde";
+  webSecrets = pkgs.writeShellScript "vm-web-secrets" ''
+    set -eu
+    install -d -m 0700 -o host -g host /var/lib/host /var/lib/host/keys /var/lib/host/login
+    printf '%064x\n' 7 > /var/lib/host/keys/front-session.key
+    echo GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ > /var/lib/host/keys/front-totp.totp
+    echo 'scrypt$32768$8$1$01010101010101010101010101010101$13c31c1053a216edbb18ee7a3f9b2e16cf3643fe8f3b5587ca4bf7bce3a00083' > /var/lib/host/login/hash
+    chown host:host /var/lib/host/keys/front-session.key /var/lib/host/keys/front-totp.totp /var/lib/host/login/hash
+    chmod 600 /var/lib/host/keys/front-session.key /var/lib/host/keys/front-totp.totp /var/lib/host/login/hash
+  '';
+  # in the server VM: three events, in a public scope, another scope and private/, each with a marker
+  # of its own in its body, admitted through the node's door; waits until a pull returns them, and
+  # prints the markers as JSON (scope -> marker)
+  webEvents = pkgs.writeText "web-events.py" ''
+    import hashlib, json, os, socket, sys, time, nacl.signing
+    def req(port, data):
+        c = socket.create_connection(("127.0.0.1", port), timeout=10); c.sendall(data)
+        out = b""; c.settimeout(3)
+        try:
+            while True:
+                d = c.recv(65536)
+                if not d: break
+                out += d
+        except socket.timeout: pass
+        c.close(); return out
+    k = nacl.signing.SigningKey.generate(); marks = {}; ids = []
+    for scope in ("public/vm", "team/vm", "private/vm"):
+        mark = os.urandom(8).hex(); marks[scope] = mark
+        body = f"web {mark}".encode()
+        text = (f"field 1\nauthor {k.verify_key.encode().hex()}\nscope {scope}\nkind x.note\n"
+                f"time {int(time.time() * 1000)}\nbody {len(body)}\n").encode() + body
+        eid = hashlib.sha256(text).hexdigest(); ids.append(eid)
+        r = req(7800, f"admit {k.sign(eid.encode()).signature.hex()} {len(text)}\n".encode() + text)
+        if not r.startswith(b"ok 64\n" + eid.encode()): sys.exit(f"admit {scope}: {r[:200]!r}")
+    for _ in range(60):
+        p = req(7800, b"pull -\n")
+        if marks["team/vm"].encode() in p: break
+        time.sleep(0.5)
+    else: sys.exit("the events never reached the seen chain")
+    print(json.dumps(marks))
+  '';
+  # in the server VM: every page a door's pull serves, from the start to "more 0" (a read door's pages
+  # may hold fewer records than usual, or none), all printed
+  webPull = pkgs.writeText "web-pull.py" ''
+    import socket, sys
+    port, cur, out = int(sys.argv[1]), b"-", b""
+    for _ in range(500):
+        c = socket.create_connection(("127.0.0.1", port), timeout=10); c.sendall(b"pull " + cur + b"\n")
+        r = b""; c.settimeout(3)
+        try:
+            while True:
+                d = c.recv(65536)
+                if not d: break
+                r += d
+        except socket.timeout: pass
+        c.close(); out += r
+        if not r.startswith(b"ok "): sys.exit(f"pull on {port}: {r[:200]!r}")
+        head = r.split(b"\n", 2)[1].split()
+        cur = head[0]
+        if head[1] == b"0": break
+    sys.stdout.buffer.write(out)
+  '';
+  # the client's side of server2's web node: TLS to server:443 as server2.test (any certificate: the
+  # test compares what is served with acme's), or plain HTTP to :80. Modes:
+  #   get PATH [COOKIE]   one GET; prints the whole response
+  #   login PASSWORD      POSTs /login with the password and the current TOTP code; prints the response
+  #   cert                prints the sha256 of the served certificate (DER)
+  #   http PATH           a plain GET to :80; prints the whole response
+  #   silent              TLS, then nothing; prints the first line answered and the seconds it took
+  #   cap N               holds N connections open, then GETs / on one more; prints its first line
+  webClient = pkgs.writeText "web-client.py" ''
+    import base64, hashlib, hmac, socket, ssl, struct, sys, time
+    HOST = "server2.test"
+    def tls():
+        ctx = ssl.create_default_context(); ctx.check_hostname = False; ctx.verify_mode = ssl.CERT_NONE
+        return ctx.wrap_socket(socket.create_connection(("server", 443), timeout=40), server_hostname=HOST)
+    def read_all(s):
+        out = b""
+        try:
+            while True:
+                d = s.recv(65536)
+                if not d: break
+                out += d
+        except (socket.timeout, ssl.SSLError): pass
+        return out
+    def send(s, raw):
+        s.sendall(raw); r = read_all(s); s.close(); return r
+    def get(path, cookie=""):
+        extra = f"Cookie: {cookie}\r\n" if cookie else ""
+        return send(tls(), f"GET {path} HTTP/1.1\r\nHost: {HOST}\r\n{extra}\r\n".encode())
+    def totp():
+        key = base64.b32decode("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ")
+        m = hmac.new(key, struct.pack(">Q", int(time.time()) // 30), hashlib.sha1).digest(); o = m[19] & 15
+        return "%06d" % ((struct.unpack(">I", m[o:o + 4])[0] & 0x7fffffff) % 1000000)
+    mode = sys.argv[1]
+    out = sys.stdout.buffer
+    if mode == "get":
+        out.write(get(sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else ""))
+    elif mode == "login":
+        body = f"password={sys.argv[2].replace(' ', '+')}&code={totp()}"
+        out.write(send(tls(), (f"POST /login HTTP/1.1\r\nHost: {HOST}\r\nContent-Type: application/x-www-form-urlencoded\r\n"
+                               f"Content-Length: {len(body)}\r\n\r\n{body}").encode()))
+    elif mode == "cert":
+        s = tls(); print(hashlib.sha256(s.getpeercert(binary_form=True)).hexdigest()); s.close()
+    elif mode == "http":
+        s = socket.create_connection(("server", 80), timeout=20)
+        out.write(send(s, f"GET {sys.argv[2]} HTTP/1.1\r\nHost: {HOST}\r\n\r\n".encode()))
+    elif mode == "silent":
+        t = time.time(); s = tls(); r = read_all(s)
+        print(r.split(b"\r\n", 1)[0].decode(errors="replace"), round(time.time() - t))
+    elif mode == "cap":
+        held = [tls() for _ in range(int(sys.argv[2]))]
+        time.sleep(1)
+        print(get("/").split(b"\r\n", 1)[0].decode(errors="replace"))
+  '';
+  # lux's reach check (0348): a probe with the public viewer's tcp block exactly (connect to the
+  # node's public door only) tries each loopback port the host listens on, and writes what happened
+  # into its own directory, for the test to read; every one but 7801 must be refused by its grant
+  netProbeWisp = pkgs.writeText "net.wisp" ''
+    (define OUT "var/lib/host/probe-net/result")
+    (define r (lambda (x) (match x ((ok c) (begin (tcp-close c) "allowed")) ((err e) "denied"))))
+    (define try (lambda (a) (fs-append OUT (string-append a " " (r (tcp-connect a)) "\n"))))
+    (fs-write OUT "")
+    (try "127.0.0.1:7801")
+    (try "127.0.0.1:7800")
+    (try "127.0.0.1:7802")
+    (try "127.0.0.1:8090")
+    (try "127.0.0.1:8096")
+    (try "127.0.0.1:7900")
+    (try "127.0.0.1:22")
+    (fs-append OUT "done\n")
+  '';
+  netProbeManifest = pkgs.writeText "probe-net.toml" ''
+    name = "probe-net"
+    version = "0.1.0"
+    package = "@PACKAGE@"
+    initial_state = "start probe/net.wisp"
+
+    [[handler]]
+    type = "self"
+
+    [[handler]]
+    type = "timer"
+
+    # viewer-public's tcp block, but for its listen (the viewer holds 8095)
+    [[handler]]
+    type = "tcp"
+    allowed_listen = []
+    allowed_connect = ["127.0.0.1:7801"]
+    max_connections = 64
+
+    [[handler]]
+    type = "filesystem"
+    path = "/"
+
+    [[handler]]
+    type = "process"
+    allowed_programs = []
+    max_processes = 0
+
+    [[handler]]
+    type = "keys"
+    keys = []
+
+    [permission_policy.file_system]
+    type = "restrict"
+    [permission_policy.file_system.config]
+    read = true
+    write = true
+    execute = false
+    allowed_paths = ["/var/lib/host/probe-net"]
+    write_paths = ["/var/lib/host/probe-net"]
+
+    [permission_policy.runtime]
+    type = "disallow"
+  '';
+  netProbePackage = pkgs.runCommand "probe-net-wasm" { nativeBuildInputs = [ pkgs.binaryen ]; } ''
+    export HOME=$TMPDIR
+    cp ${bundler} $TMPDIR/theater-repl; chmod +x $TMPDIR/theater-repl
+    mkdir -p src/probe $out; cp ${netProbeWisp} src/probe/net.wisp
+    $TMPDIR/theater-repl bundle --manifest ${netProbeManifest} $TMPDIR/net src probe/net.wisp
+    cp $TMPDIR/net.wasm $out/probe-net.wasm
+  '';
 in
 pkgs.testers.runNixOSTest {
   name = "server2";
@@ -202,6 +397,15 @@ pkgs.testers.runNixOSTest {
     host.services.probe-peer = { package = "${probePackage}/probe.wasm"; manifest = probeManifest "probe-peer" "field-node/peer" "field-node/node"; };
     # a readOnly NAME with directories in it (0345): its mount point is walked to, one checked name at a time
     host.services.probe-node.readOnly."ro/sub/probe-ro" = pkgs.writeText "probe-ro" "probe\n";
+    # the web node (0348): the front's session key is the test one, and the test secrets are in place
+    # before the first start (as root, in no namespace: a test's stand-in for colin's step)
+    host.services.front.substitute."@SESSION_KEY@" = lib.mkForce webSessionPub;
+    host.services.probe-net = { package = "${netProbePackage}/probe-net.wasm"; manifest = netProbeManifest; };
+    systemd.services.vm-web-secrets = {
+      wantedBy = [ "host-theater.service" ];
+      before = [ "host-tls.service" "host-theater.service" ];
+      serviceConfig = { Type = "oneshot"; RemainAfterExit = true; ExecStart = "${webSecrets}"; };
+    };
     # python3 with PyNaCl: fieldCheck signs its event in the VM (the driver stays stock)
     environment.systemPackages = [ pkgs.netcat-openbsd (pkgs.python3.withPackages (p: [ p.pynacl ])) rootClient pkgs.openssl ];
     virtualisation.memorySize = 1024;
@@ -465,6 +669,126 @@ pkgs.testers.runNixOSTest {
             # the gate wrote only under its state dir
             server.succeed("test -d /var/lib/host/field-node/gate/gate")
             assert server.succeed("find /var/lib/host/field-node/gate -mindepth 1 -maxdepth 1 -newer /var/lib/host/field-node/gate/gate-keys -not -name gate").strip() == "", "the gate wrote outside gate/"
+
+    if has_root:
+        with subtest("the web node: root starts the front, its redirect, the login and the two viewers (0348)"):
+            for name in ("login", "front", "front-redirect", "viewer-public", "viewer-private"):
+                server.wait_until_succeeds(f"journalctl -u host-theater --no-pager | grep -q 'root: autostart {name} -> ok'", timeout=60)
+            for port in (443, 80, 8090, 8095, 8096, 7801, 7802):
+                server.wait_for_open_port(port)
+            # 443 and 80 from the network; the services and the node's doors on loopback only
+            client.succeed("nc -z -w 5 server 443")
+            client.succeed("nc -z -w 5 server 80")
+            for port in (8090, 8095, 8096, 7801, 7802):
+                client.fail(f"nc -z -w 3 server {port}")
+            # the login made nothing new: it kept the session key it was given, and wrote its public
+            # half where the front's manifest takes it from
+            assert server.succeed("cat /var/lib/host/login/session.pub").strip() == "${webSessionPub}", "session.pub isn't the key's public half"
+            assert "arg session-key ${webSessionPub}" in server.succeed("cat /etc/host/manifests/front.toml")
+            # the public doors' prefix list: the reviewed file, read-only to the node
+            PS = "/var/lib/host/field-node/node/public-scopes"
+            assert server.succeed(f"{in_theater} stat -c '%U %a' {PS}").strip() == "root 644"
+            server.fail(f"{in_theater} setpriv --reuid=900 --regid=900 --clear-groups sh -c 'echo x >> {PS}'")
+
+        with subtest("the node's read-only doors serve only theirs and admit nothing (0348, lux)"):
+            import json
+            marks = json.loads(server.succeed("python3 ${webEvents}").strip())
+            pub, team, priv = marks["public/vm"], marks["team/vm"], marks["private/vm"]
+            def pull_all(port):
+                return server.succeed(f"python3 ${webPull} {port}")
+            p7801, p7802 = pull_all(7801), pull_all(7802)
+            assert pub in p7801 and team not in p7801 and priv not in p7801, "the public door serves more than the public scopes"
+            assert pub in p7802 and team in p7802 and priv not in p7802, "the reader door isn't every scope but private/"
+            for port in (7801, 7802):
+                out = server.succeed(f"printf 'admit 00 1\\nx' | nc -q 2 -w 5 127.0.0.1 {port} || true")
+                assert out.startswith("err") and "read only" in out, f"{port} took an admit: {out!r}"
+                out = server.succeed(f"printf 'put-blob {'0' * 64} 1\\nx' | nc -q 2 -w 5 127.0.0.1 {port} || true")
+                assert out.startswith("err"), f"{port} took a blob: {out!r}"
+
+        with subtest("the public page, over https with acme's certificate, carries only the public scopes (0348)"):
+            web = "python3 ${webClient}"
+            want = server.succeed("openssl x509 -in /var/lib/acme/server2.test/cert.pem -outform DER | sha256sum").split()[0]
+            assert client.succeed(f"{web} cert").strip() == want, "the front doesn't serve acme's certificate"
+            r = client.succeed(f"{web} get /")
+            assert r.startswith("HTTP/1.1 200") and "text/html" in r and "Content-Security-Policy" in r, r[:400]
+            client.wait_until_succeeds(f"{web} get /live/snapshot | grep -q {pub}", timeout=60)
+            r = client.succeed(f"{web} get /live/snapshot")
+            assert team not in r and priv not in r, "the public snapshot carries a non-public event"
+
+        with subtest("a private route: refused without colin's login, served after it (0348)"):
+            r = client.succeed(f"{web} get /personal")
+            assert r.startswith("HTTP/1.1 303") and "Location: /login\r\n" in r, r[:300]
+            r = client.succeed(f"{web} get /personal/live/snapshot")
+            assert r.startswith("HTTP/1.1 303") and team not in r, r[:300]
+            # a forged session (another key's signature) is refused the same way
+            forged = "__Host-front=v1.000000000001.999999999999." + "0" * 32 + "." + "1" * 128
+            assert client.succeed(f"{web} get /personal/live/snapshot '{forged}'").startswith("HTTP/1.1 303")
+            assert client.succeed(f"{web} login 'wrong password'").startswith("HTTP/1.1 401")
+            r = client.succeed(f"{web} login 'vm password'")
+            assert r.startswith("HTTP/1.1 303"), r[:300]
+            cookie = [l.split(":", 1)[1].strip().split(";")[0] for l in r.split("\r\n") if l.lower().startswith("set-cookie:") and "__Host-front=" in l][0]
+            client.wait_until_succeeds(f"{web} get /personal/live/snapshot '{cookie}' | grep -q {team}", timeout=60)
+            r = client.succeed(f"{web} get /personal/live/snapshot '{cookie}'")
+            assert r.startswith("HTTP/1.1 200") and pub in r and priv not in r, r[:300]
+            assert client.succeed(f"{web} get /personal '{cookie}'").startswith("HTTP/1.1 200")
+
+        with subtest(":80 redirects to https, and only ACME challenges reach lego's port (0348)"):
+            r = client.succeed(f"{web} http '/x?y=1'")
+            assert r.startswith("HTTP/1.1 308") and "Location: https://server2.test/x?y=1\r\n" in r, r[:300]
+            # lego's stand-in on its loopback port (host.acmeListenHTTP), with the VM's failing order stopped
+            server.succeed("systemctl stop acme-order-renew-server2.test.timer acme-order-renew-server2.test.service || true")
+            server.succeed("mkdir -p /run/acme-stub/.well-known/acme-challenge && echo vm-token-answer > /run/acme-stub/.well-known/acme-challenge/vmtoken")
+            server.succeed("systemd-run --unit=acme-stub python3 -m http.server 8402 --bind 127.0.0.1 --directory /run/acme-stub")
+            server.wait_for_open_port(8402)
+            r = client.succeed(f"{web} http /.well-known/acme-challenge/vmtoken")
+            assert r.startswith("HTTP/1.1 200") and "vm-token-answer" in r, r[:300]
+            r = client.succeed(f"{web} http /.well-known/acme-challenge/../acme-challenge/vmtoken")
+            assert "vm-token-answer" not in r, r[:300]
+            server.succeed("systemctl stop acme-stub")
+
+        with subtest("each viewer reaches only its door; a probe with the public viewer's grant reaches nothing else (0348, lux)"):
+            import tomllib
+            ms = {n: tomllib.loads(server.succeed(f"cat /etc/host/manifests/{n}.toml")) for n in ("viewer-public", "viewer-private", "front", "front-redirect", "login")}
+            def block(m, t): return [h for h in m["handler"] if h["type"] == t][0]
+            for n, listen, door in (("viewer-public", "127.0.0.1:8095", "127.0.0.1:7801"), ("viewer-private", "127.0.0.1:8096", "127.0.0.1:7802")):
+                tcp = block(ms[n], "tcp")
+                assert tcp["allowed_listen"] == [listen] and tcp["allowed_connect"] == [door], f"{n}: {tcp}"
+                assert block(ms[n], "keys")["keys"] == [] and block(ms[n], "process")["allowed_programs"] == [], n
+                assert ms[n]["permission_policy"]["runtime"]["type"] == "disallow", n
+            # no viewer, nor the front, names the node's own door, which admits
+            for n in ms:
+                assert "7800" not in server.succeed(f"cat /etc/host/manifests/{n}.toml"), f"{n} names 7800"
+            # the front connects only to its routes' loopback ports, the redirect only to lego's
+            assert block(ms["front"], "tcp")["allowed_connect"] == ["127.0.0.1:8095", "127.0.0.1:8090", "127.0.0.1:8096"]
+            assert block(ms["front-redirect"], "tcp")["allowed_connect"] == ["127.0.0.1:8402"]
+            pin = server.succeed(f"{in_theater} root fingerprint /var/lib/host/tls/cert.pem").strip()
+            ask = f"root --host server --connect server:7900 --pin {pin} --key ${testKeys}/vmop.key --as vmop"
+            out = client.succeed(f"{ask} start probe-net")
+            assert out.startswith("ok "), out
+            status, res = server.execute("timeout 30 sh -c 'until grep -qx done /var/lib/host/probe-net/result 2>/dev/null; do sleep 1; done'; cat /var/lib/host/probe-net/result")
+            assert res.strip().endswith("done"), f"the net probe stopped: {res!r}"
+            got = dict(l.split(" ", 1) for l in res.strip().splitlines()[:-1])
+            want = {"127.0.0.1:7801": "allowed", "127.0.0.1:7800": "denied", "127.0.0.1:7802": "denied", "127.0.0.1:8090": "denied",
+                    "127.0.0.1:8096": "denied", "127.0.0.1:7900": "denied", "127.0.0.1:22": "denied"}
+            assert got == want, f"the net probe: {got}"
+
+        with subtest("the front's public listener: a silent client waits out its deadline alone, 16 from one source at most (0348, lux)"):
+            # a client that never sends its request: others are answered meanwhile, and it gets 408 at
+            # the head's 10 s deadline; one that never even finishes the TLS handshake doesn't hold it either
+            client.execute(f"{web} silent > /tmp/silent.out 2>&1 &")
+            client.execute("(sleep 60 | nc server 443 >/dev/null 2>&1) &")
+            client.sleep(1)
+            assert client.succeed(f"timeout 10 {web} get /").startswith("HTTP/1.1 200"), "a silent client held the front"
+            client.wait_until_succeeds("test -s /tmp/silent.out", timeout=30)
+            line, secs = client.succeed("cat /tmp/silent.out").rsplit(" ", 1)
+            assert line.startswith("HTTP/1.1 408") and 8 <= int(secs) <= 15, f"the silent client got {line!r} after {secs} s"
+            # the 17th connection from one source gets 503 (the silent nc above has gone by now)
+            client.succeed("pkill -f 'nc server 443' || true")
+            client.sleep(2)
+            out = client.succeed(f"{web} cap 16").strip()
+            assert out.startswith("HTTP/1.1 503"), f"a 17th connection got {out!r}"
+            client.sleep(2)
+            assert client.succeed(f"timeout 10 {web} get /").startswith("HTTP/1.1 200"), "released connections weren't counted down"
 
     if has_root:
         with subtest("stopping the entry stops its children; started again, it serves the same store (0343)"):
