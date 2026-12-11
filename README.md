@@ -239,7 +239,9 @@ package pinned by sha256 (flake.nix), started by root's autostart:
   only the public scopes, even if the public viewer's own filter (the same list, its second
   layer) had a bug.
 
-Ports: 443 is open in the firewall (colin's OK, 12-11), and 80 already was (ACME). The login,
+Ports: 443 is open in the firewall (colin's OK, 12-11), and 80 already was (ACME). Binding them takes host-theater's one capability, `CAP_NET_BIND_SERVICE` (`host.lowPorts`), bounding and ambient, under NoNewPrivileges; an actor still listens only where its manifest allows. Ambient capabilities pass to the programs the process handler runs (today only `df`), so any new `allowed_programs` entry can bind below 1024 too.
+
+Root's autostart order is the host's (`host.rootAutostart`): the web node's children first, field-node last. Two spawns at once (root's, and field-node's own children) hung both inits in the VM test, under theater 82a4106 on one CPU. The login,
 the viewers and the node's doors are loopback only.
 
 **colin's steps on server2, once** (as root over ssh):
