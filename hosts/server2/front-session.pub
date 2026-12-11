@@ -3,4 +3,4 @@
 # handler's directory, by the login at its first start, which writes this public half to
 # /var/lib/host/login/session.pub; colin copies that line here (README, "The front"). Until then the
 # front refuses to start (not 64 hex digits), so :443 serves nothing.
-unset
+19ca9b08a208e6f2f48b0311bb57a40722dd1eeb06bb975682263e4e1d6c0eeb
