@@ -31,9 +31,11 @@
       # v0.2.0 (0348): the node's two read-only doors, 127.0.0.1:7801 (the public scopes, from
       # hosts/server2/public-scopes) and 127.0.0.1:7802 (every scope but private/), which the viewers
       # read, never the door on 7800
+      # v0.2.1 (0347): rebuilt with wisp v0.1.90, whose composed bridges carry pack #142/#143 (a
+      # refused host or link call writes an empty result and touches nothing else)
       fieldNode = pkgs.fetchurl {
-        url = "https://github.com/colinrozzi/field-node/releases/download/v0.2.0/field-node.wasm";
-        sha256 = "846feaedcc17dd28a8b9478e4128cee5badc9ea57069c206192d4cbdeff8d97e"; };
+        url = "https://github.com/colinrozzi/field-node/releases/download/v0.2.1/field-node.wasm";
+        sha256 = "5030519d79c58188bddc84ddbb32296f0a2a89bf14214cd475535654206959dc"; };
       # the front (0348): colinrozzi/front's release v0.1.0, front.wasm (the front on :443 and the
       # redirect on :80) and login.wasm (colin's login), each bundled against its manifest template,
       # by their published sha256s (nix build github:colinrozzi/front/v0.1.0 rebuilds the same bytes)

@@ -1,4 +1,4 @@
-# server2's field node (0343, 0348): field-node.wasm from colinrozzi/field-node's release v0.2.0, one entry
+# server2's field node (0343, 0348): field-node.wasm from colinrozzi/field-node's release v0.2.1, one entry
 # actor (its src/entry.wisp) that starts the node's three parts as its children: the node (the store
 # and its seen chain, signed server2-node, behind its door on 127.0.0.1:7800, and its two read-only
 # doors, 127.0.0.1:7801 for the public scopes and 127.0.0.1:7802 for every scope but private/), the peer (server3 both
@@ -19,7 +19,7 @@
 # gate-keys is installed read-only by the host (host.services.field-node.readOnly), as is the public
 # doors' prefix list, node/public-scopes (0348: hosts/server2/public-scopes, reviewed here).
 name = "field-node"
-version = "0.2.0"
+version = "0.2.1"
 package = "@PACKAGE@"
 initial_state = "start entry.wisp\narg root /\narg dir var/lib/host/field-node\narg package @PACKAGE@\narg parts node,peer,gate\narg name server2-node\narg listen 127.0.0.1:7800\narg public 127.0.0.1:7801\narg reader 127.0.0.1:7802\narg peers server3=tls:new.colinrozzi.com:new.colinrozzi.com:7443:server2-peer\narg ca-cert -\narg gate 0.0.0.0:7443\narg gate-key server2-gate\narg cert /var/lib/host/tls/cert.pem\narg tls-key /var/lib/host/tls/key.pem"
 
