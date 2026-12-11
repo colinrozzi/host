@@ -82,6 +82,11 @@
         host.services.viewer-private = { package = fieldViewer; manifest = ./hosts/server2/manifests/viewer-private.toml; };
         # lego answers HTTP-01 on loopback; the front's redirect holds :80 and proxies challenges to it
         host.acmeListenHTTP = "127.0.0.1:8402";
+        # root's autostart, in this order: the web node's children first and the field node last, so
+        # the node's own children (its doors, peer and gate) spawn after root's spawns are done. Two
+        # spawns at once, root's and the node's, hung both inits in host #32's VM test (theater
+        # 82a4106, one CPU; 12-11). field-peer and field-gate are gone since 0343
+        host.rootAutostart = "login,front,front-redirect,viewer-public,viewer-private,field-node";
         # 7443 the gate; 443 the front (colin's OK, 12-11); 80 is open for ACME already (host.nix)
         networking.firewall.allowedTCPPorts = [ 7443 443 ];
       };

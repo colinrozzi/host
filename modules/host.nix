@@ -82,6 +82,10 @@ in
     rootAllowlist = lib.mkOption { type = lib.types.nullOr lib.types.path; default = null;
       description = "root's allowlist: NAME PUBKEY RIGHT... per line (colinrozzi/root README)"; };
     controlPort = lib.mkOption { type = lib.types.port; default = 7900; };
+    # the children root starts at its own start, in order (root's initial_state autostart=): null
+    # keeps the line root's manifest carries. A host names its own services here (0348). Root starts
+    # each by name exactly as `start NAME` does, so this grants nothing a manifest doesn't
+    rootAutostart = lib.mkOption { type = lib.types.nullOr (lib.types.strMatching "[a-z0-9-]+(,[a-z0-9-]+)*"); default = null; };
     # A CA certificate for this name (0308, option A): issued and renewed by HTTP-01 on port 80
     # (lego's own listener, only while it issues or renews), into /var/lib/acme/<name>, readable by
     # the host group. Nothing uses it yet: root keeps its self-signed certificate until root, the
@@ -168,9 +172,15 @@ in
     }
     (lib.mkIf (cfg.rootWasm != null) {
       environment.etc."host/root/root.wasm".source = cfg.rootWasm;
-      environment.etc."host/root/manifest.toml".text = lib.replaceStrings
-        [ "@ROOT_WASM@" "@HOST_NAME@" ] [ "/etc/host/root/root.wasm" config.networking.hostName ]
-        (builtins.readFile cfg.rootManifest);
+      environment.etc."host/root/manifest.toml".text = let
+        text = lib.replaceStrings
+          [ "@ROOT_WASM@" "@HOST_NAME@" ] [ "/etc/host/root/root.wasm" config.networking.hostName ]
+          (builtins.readFile cfg.rootManifest);
+        # the host's own autostart line, in place of the one root's manifest carries
+        lines = lib.splitString "\n" text;
+      in if cfg.rootAutostart == null then text else
+        assert lib.length (lib.filter (lib.hasPrefix "autostart=") lines) == 1;
+        lib.concatStringsSep "\n" (map (l: if lib.hasPrefix "autostart=" l then "autostart=${cfg.rootAutostart}" else l) lines);
       environment.etc."host/root/allowlist".source = cfg.rootAllowlist;
 
       # root's TLS certificate and key, made once, as the host user, in its state dir (the key
