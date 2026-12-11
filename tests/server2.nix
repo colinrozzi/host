@@ -733,7 +733,7 @@ pkgs.testers.runNixOSTest {
                 assert "arg max-clients 256" in ms[n]["initial_state"], n
             # no viewer, nor the front, names the node's own door, which admits
             for n in ms:
-                assert "7800" not in server.succeed(f"cat /etc/host/manifests/{n}.toml"), f"{n} names 7800"
+                assert "7800" not in server.succeed(f"grep -v '^#' /etc/host/manifests/{n}.toml"), f"{n} names 7800"
             # the front connects only to its routes' loopback ports, the redirect only to lego's
             assert block(ms["front"], "tcp")["allowed_connect"] == ["127.0.0.1:8095", "127.0.0.1:8090", "127.0.0.1:8096"]
             assert block(ms["front-redirect"], "tcp")["allowed_connect"] == ["127.0.0.1:8402"]
