@@ -9,13 +9,14 @@
 #               login writes to /var/lib/host/login/session.pub at its first start)
 # Its limits are the front's own (front README, "Limits"): 10 s for the head, 30 s for a body and for
 # a service's first byte, 120 s between response chunks, 16 connections from one source (IPv6 per
-# /64), and the handler's 1 s connect deadline. It holds no key and no file: every block is stated,
+# /64) and 256 from all sources (arg max-clients; past either, 503), and the handler's 1 s connect
+# deadline. It holds no key and no file: every block is stated,
 # the ones it needs nothing from empty.
 #   @HOST@ the certificate's name (host.acmeDomain)  @SESSION_KEY@ the login's key, public half
 name = "front"
 version = "0.1.0"
 package = "@PACKAGE@"
-initial_state = "start front.wisp\narg mode front\narg listen 0.0.0.0:443\narg session-key @SESSION_KEY@\narg not-before 0\narg routes 4\narg route-1 @HOST@ / 8095 public\narg route-2 @HOST@ /login 8090 public\narg route-3 @HOST@ /logout 8090 public\narg route-4 @HOST@ /personal 8096 private"
+initial_state = "start front.wisp\narg mode front\narg listen 0.0.0.0:443\narg max-clients 256\narg session-key @SESSION_KEY@\narg not-before 0\narg routes 4\narg route-1 @HOST@ / 8095 public\narg route-2 @HOST@ /login 8090 public\narg route-3 @HOST@ /logout 8090 public\narg route-4 @HOST@ /personal 8096 private"
 
 # the start file's outcome names the actor
 [[handler]]
@@ -26,7 +27,6 @@ type = "tcp"
 allowed_listen = ["0.0.0.0:443"]
 allowed_connect = ["127.0.0.1:8095", "127.0.0.1:8090", "127.0.0.1:8096"]
 max_connections = 256
-idle_timeout_secs = 120
 connect_timeout_secs = 1
 server_tls = { enabled = true, cert = "/var/lib/host/tls/cert.pem", key = "/var/lib/host/tls/key.pem", auto_handshake = true }
 
@@ -46,6 +46,14 @@ max_processes = 0
 [[handler]]
 type = "keys"
 keys = []
+
+# no messages, from any actor, and no lifecycle (lux)
+[[handler]]
+type = "message-server"
+senders = []
+
+[[handler]]
+type = "lifecycle"
 
 [permission_policy.file_system]
 type = "restrict"

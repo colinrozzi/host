@@ -16,8 +16,6 @@
 #     pulled back; a blob of every byte value round-trips; its key is in the key dir, host's, 0600;
 #     and a probe in the node's and the peer's places (same root "/", same restrict) writes its own
 #     directory and is denied the other's, the key dir, /etc and /var/lib/host itself (lux)
-#   - field's three packages' state (0343) moves into field-node's layout once, and the store and
-#     cursors are kept
 #   - the gate (0308): listed keys in, others out, neither a silent client nor a slow reader holds it
 #   - stopping the entry stops its children: the door's and the gate's ports close, the peer stops
 #     dialing the door; started again, it serves the same store
@@ -598,47 +596,6 @@ pkgs.testers.runNixOSTest {
             # the peer runs (server3's gate is out of the VM's reach, so it only tries), with its key
             server.wait_until_succeeds("journalctl -u host-theater --no-pager | grep -q 'field-peer: key server2-peer public '", timeout=30)
 
-        with subtest("field's three packages' state moves into field-node's layout, once (0343)"):
-            # field's layout, made from this store: the store at the top of field-node/, the peer's
-            # cursors in field-peer/peers; then a start. (The gate's state isn't moved: a gate
-            # clears it at its start)
-            server.succeed("systemctl stop host-theater")
-            before = server.succeed("cd /var/lib/host/field-node/node && find events -type f | sort")
-            assert before.strip(), "no events to move"
-            # as the host user, whose files they are (the migration runs as it too, lux)
-            server.succeed(
-                "runuser -u host -- sh -c 'cd /var/lib/host && install -d -m 0700 field-peer"
-                " && mkdir -p field-node/peer/peers && echo vm > field-node/peer/peers/vm-cursor"
-                " && mv field-node/peer/peers field-peer/peers && rm -rf field-node/peer field-node/gate"
-                " && mv field-node/node field-node.old && mv field-node.old/* field-node/ && rmdir field-node.old'")
-            # the store's name file, node, at the top as in field's layout (store.wisp field-start)
-            server.succeed("test -d /var/lib/host/field-node/events && test -f /var/lib/host/field-node/node")
-            # this start's journal only: since a second before it
-            since = int(server.succeed("date +%s")) - 1
-            jsince = f"journalctl -u host-theater --no-pager --since @{since}"
-            server.succeed("systemctl start host-theater")
-            server.wait_until_succeeds(f"{jsince} | grep -q 'root: listening on'", timeout=180)
-            journal = server.succeed(jsince)
-            for what in ("store moved to /var/lib/host/field-node/node", "peer cursors moved to /var/lib/host/field-node/peer/peers"):
-                assert f"field-node-migrate: field's {what}" in journal, f"no move: {what}"
-            after = server.succeed("cd /var/lib/host/field-node/node && find events -type f | sort")
-            missing = set(before.split()) - set(after.split())
-            assert not missing, f"events lost in the move: {sorted(missing)[:5]}"
-            server.succeed("test -s /var/lib/host/field-node/peer/peers/vm-cursor")
-            assert server.succeed("cat /var/lib/host/field-node/node/node").strip() == "server2-node"
-            server.fail("test -e /var/lib/host/field-node/events || test -e /var/lib/host/field-peer/peers")
-            for d in ("node", "peer", "gate"):
-                assert server.succeed(f"stat -c '%U %a' /var/lib/host/field-node/{d}").strip() == "host 700", f"field-node/{d}"
-            # the node serves the moved store, and admits and pulls again
-            server.wait_for_open_port(7800)
-            status, out = server.execute("python3 ${fieldCheck} 2>&1")
-            assert out.strip() == "ok", out
-            # a second start moves nothing
-            server.succeed("systemctl restart host-theater")
-            server.wait_until_succeeds(f"{jsince} | grep -c 'root: listening on' | grep -qx 2", timeout=180)
-            assert server.succeed(f"{jsince} | grep -c 'field-node-migrate:'").strip() == "2", "a second start moved something"
-            server.wait_for_open_port(7800)
-
     if has_root:
         with subtest("the gate (0308): listed keys in, others out, and neither a silent client nor a slow reader holds it"):
             server.wait_until_succeeds("journalctl -u host-theater --no-pager | grep -q 'field-node: started the gate '", timeout=120)
@@ -755,6 +712,12 @@ pkgs.testers.runNixOSTest {
                 assert tcp["allowed_listen"] == [listen] and tcp["allowed_connect"] == [door], f"{n}: {tcp}"
                 assert block(ms[n], "keys")["keys"] == [] and block(ms[n], "process")["allowed_programs"] == [], n
                 assert ms[n]["permission_policy"]["runtime"]["type"] == "disallow", n
+            # none of the five takes a message from any actor (lux)
+            for n in ms:
+                assert block(ms[n], "message-server")["senders"] == [], f"{n}: {block(ms[n], 'message-server')}"
+            # the front and the redirect cap connections from all sources, not only per source
+            for n in ("front", "front-redirect"):
+                assert "arg max-clients 256" in ms[n]["initial_state"], n
             # no viewer, nor the front, names the node's own door, which admits
             for n in ms:
                 assert "7800" not in server.succeed(f"cat /etc/host/manifests/{n}.toml"), f"{n} names 7800"

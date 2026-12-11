@@ -35,6 +35,14 @@ max_processes = 0
 type = "keys"
 keys = []
 
+# no messages, from any actor, and no lifecycle (lux)
+[[handler]]
+type = "message-server"
+senders = []
+
+[[handler]]
+type = "lifecycle"
+
 [permission_policy.file_system]
 type = "restrict"
 [permission_policy.file_system.config]

@@ -8,21 +8,13 @@
     # source builds. It keeps its own nixpkgs, as its CI builds it.
     # main 82a4106: #284 (a timed-out send closes the socket), #285, #286 (peer-cert-sha256, 0325)
     theater.url = "github:colinrozzi/theater/82a410697ff0eadd7973e90a47d009e931a4add6";
-    # the root actor (colinrozzi/root, 0297), at release v0.4.1 (0348: its PR's branch, root 0.5.0,
-    # the web node's grants, until tova tags it) (the 0307 and 0308 grants: colin, 12-07 21:04, root holds the ports; autostart; client 0.3.0 verifies by CA + name, 0325): pinned in flake.lock (rev and narHash),
+    # the root actor (colinrozzi/root, 0297), at release v0.5.0 (0348: the web node's grants) (the 0307 and 0308 grants: colin, 12-07 21:04, root holds the ports; autostart; client 0.3.0 verifies by CA + name, 0325): pinned in flake.lock (rev and narHash),
     # with its own lock, so the wasm is
     # the one that repo builds and releases (nix build github:colinrozzi/root/<rev>#root-wasm)
-    root.url = "github:colinrozzi/root/web-node";
-    # BEFORE MERGE (0348): these three are the open PRs' branches, so the VM test runs what will be
-    # released; once tova tags front v0.1.0, field-view v0.1.0, field-node v0.2.0 and root v0.5.0,
-    # they become the release assets by sha256 below (fetchurl, as field-node v0.1.0 was) and root
-    # moves to its tag
-    front-src.url = "github:colinrozzi/front/release";
-    field-view-src.url = "github:colinrozzi/field-view/web-node";
-    field-node-src.url = "github:colinrozzi/field-node/public-door";
+    root.url = "github:colinrozzi/root/v0.5.0";
   };
 
-  outputs = { self, nixpkgs, disko, theater, root, front-src, field-view-src, field-node-src, ... }:
+  outputs = { self, nixpkgs, disko, theater, root, ... }:
     let
       system = "x86_64-linux";
       pkgs = import nixpkgs { inherit system; };
@@ -39,12 +31,22 @@
       # v0.2.0 (0348): the node's two read-only doors, 127.0.0.1:7801 (the public scopes, from
       # hosts/server2/public-scopes) and 127.0.0.1:7802 (every scope but private/), which the viewers
       # read, never the door on 7800
-      fieldNode = "${field-node-src.packages.${system}.field-node}/field-node.wasm";
-      # the front (0348): colinrozzi/front's front.wasm (the front on :443 and the redirect on :80)
-      # and login.wasm (colin's login), each bundled against its manifest template, reproducibly
-      front = front-src.packages.${system}.front;
-      # the field viewer (0348): colinrozzi/field-view's field-viewer.wasm, run twice (public, private)
-      fieldViewer = "${field-view-src.packages.${system}.field-viewer}/field-viewer.wasm";
+      fieldNode = pkgs.fetchurl {
+        url = "https://github.com/colinrozzi/field-node/releases/download/v0.2.0/field-node.wasm";
+        sha256 = "846feaedcc17dd28a8b9478e4128cee5badc9ea57069c206192d4cbdeff8d97e"; };
+      # the front (0348): colinrozzi/front's release v0.1.0, front.wasm (the front on :443 and the
+      # redirect on :80) and login.wasm (colin's login), each bundled against its manifest template,
+      # by their published sha256s (nix build github:colinrozzi/front/v0.1.0 rebuilds the same bytes)
+      frontWasm = pkgs.fetchurl {
+        url = "https://github.com/colinrozzi/front/releases/download/v0.1.0/front.wasm";
+        sha256 = "d197b9c2f868f6fcb9de23a2fba658ea2c80b0edd5419729733f2a68bdf00439"; };
+      loginWasm = pkgs.fetchurl {
+        url = "https://github.com/colinrozzi/front/releases/download/v0.1.0/login.wasm";
+        sha256 = "309f11dcb1fdcb436304b54d3020e5d0cb8f2c941e9f48f2183f5315f736c8f9"; };
+      # the field viewer (0348): colinrozzi/field-view's release v0.1.0, run twice (public, private)
+      fieldViewer = pkgs.fetchurl {
+        url = "https://github.com/colinrozzi/field-view/releases/download/v0.1.0/field-viewer.wasm";
+        sha256 = "307fcf61f50a02fb992a481c25c5e096de6d0207dd72aa7455b24824602b2ec7"; };
       # the scopes served to anyone: the lines of hosts/server2/public-scopes that aren't comments,
       # which the node's public door reads and the public viewer's arg scopes repeats
       lines = f: builtins.filter (l: l != "" && builtins.substring 0 1 l != "#")
@@ -61,21 +63,19 @@
         # the peer and the gate. gate-keys is the peers the gate lets in, reviewed here, read-only to
         # it. Its port 7443 is open (colin's go, 12-08, after server2's Let's Encrypt certificate,
         # 0325): a peer verifies it by CA for server2.colinrozzi.com, and only gate-keys' peers get in.
-        # migrate moves field's three packages' state into field-node's layout, once
         host.services.field-node = { package = fieldNode; manifest = ./hosts/server2/manifests/field-node.toml;
-          readOnly."gate/gate-keys" = ./hosts/server2/gate-keys;
-          migrate = ./hosts/server2/field-node-migrate.sh; };
+          readOnly."gate/gate-keys" = ./hosts/server2/gate-keys; };
         # the public doors' prefix list (0348), read-only to the node, in its part's directory
         host.services.field-node.readOnly."node/public-scopes" = ./hosts/server2/public-scopes;
         # server2's web node (0348): the front on :443 and its redirect on :80, colin's login, and the
         # two viewers, each started by root from its reviewed manifest; the host name is the
         # certificate's, and the session key's public half is reviewed here (front-session.pub)
-        host.services.front = { package = "${front}/front.wasm"; manifest = ./hosts/server2/manifests/front.toml;
+        host.services.front = { package = frontWasm; manifest = ./hosts/server2/manifests/front.toml;
           substitute = { "@HOST@" = config.host.acmeDomain;
                          "@SESSION_KEY@" = builtins.head (lines ./hosts/server2/front-session.pub); }; };
-        host.services.front-redirect = { package = "${front}/front.wasm"; manifest = ./hosts/server2/manifests/front-redirect.toml;
+        host.services.front-redirect = { package = frontWasm; manifest = ./hosts/server2/manifests/front-redirect.toml;
           substitute."@HOST@" = config.host.acmeDomain; };
-        host.services.login = { package = "${front}/login.wasm"; manifest = ./hosts/server2/manifests/login.toml;
+        host.services.login = { package = loginWasm; manifest = ./hosts/server2/manifests/login.toml;
           substitute."@HOST@" = config.host.acmeDomain; };
         host.services.viewer-public = { package = fieldViewer; manifest = ./hosts/server2/manifests/viewer-public.toml;
           substitute."@SCOPES@" = publicScopes; };
@@ -99,8 +99,8 @@
       };
 
       packages.${system} = { theater = theaterPkg; root = rootWasm; root-client = rootClient;
-                             field-node = field-node-src.packages.${system}.field-node; inherit front;
-                             field-viewer = field-view-src.packages.${system}.field-viewer; };
+                             field-node = fieldNode; front = frontWasm; login = loginWasm;
+                             field-viewer = fieldViewer; };
 
       # the root actor's own test (test.sh under theater) is in colinrozzi/root's CI; here the VM test
       checks.${system}.server2 = import ./tests/server2.nix {
