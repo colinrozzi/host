@@ -761,7 +761,7 @@ pkgs.testers.runNixOSTest {
             line, secs = client.succeed("cat /tmp/silent.out").rsplit(" ", 1)
             assert line.startswith("HTTP/1.1 408") and 8 <= int(secs) <= 15, f"the silent client got {line!r} after {secs} s"
             # the 17th connection from one source gets 503 (the silent nc above has gone by now)
-            client.succeed("pkill -f 'nc server 443' || true")
+            client.succeed("pkill -f '[n]c server 443' || true")
             client.sleep(2)
             out = client.succeed(f"{web} cap 16").strip()
             assert out.startswith("HTTP/1.1 503"), f"a 17th connection got {out!r}"
