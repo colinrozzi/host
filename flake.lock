@@ -319,17 +319,17 @@
         "rust-overlay": "rust-overlay_3"
       },
       "locked": {
-        "lastModified": 1796699452,
-        "narHash": "sha256-IPR7zVOrA8SES3LX+jJZ+PKpFV7LmP9ns+A+4E8ERm4=",
+        "lastModified": 1797115711,
+        "narHash": "sha256-UMGEkDHMAiylPHuoGgVMKZ1wsJf7uout+dEnSGZ67II=",
         "owner": "colinrozzi",
         "repo": "theater",
-        "rev": "82a410697ff0eadd7973e90a47d009e931a4add6",
+        "rev": "997b7c10e1b577c903fe6e7cfee9896bf8cbb9eb",
         "type": "github"
       },
       "original": {
         "owner": "colinrozzi",
         "repo": "theater",
-        "rev": "82a410697ff0eadd7973e90a47d009e931a4add6",
+        "rev": "997b7c10e1b577c903fe6e7cfee9896bf8cbb9eb",
         "type": "github"
       }
     }

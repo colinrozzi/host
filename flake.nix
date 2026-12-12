@@ -6,8 +6,11 @@
     disko = { url = "github:nix-community/disko"; inputs.nixpkgs.follows = "nixpkgs"; };
     # theater at a main rev; flake.lock pins its rev and narHash, so the binary is the one this
     # source builds. It keeps its own nixpkgs, as its CI builds it.
-    # main 82a4106: #284 (a timed-out send closes the socket), #285, #286 (peer-cert-sha256, 0325)
-    theater.url = "github:colinrozzi/theater/82a410697ff0eadd7973e90a47d009e931a4add6";
+    # main 997b7c1: #288 (a handler's init runs before its actor's init, and lifecycle drains at
+    # once, so two inits at once no longer hang each other on one CPU; edb7ad4d) and #290 (cached
+    # modules no actor holds are dropped, so an upgrade frees the old code; 06b8bc6502ea), on top of
+    # 82a4106: #284 (a timed-out send closes the socket), #285, #286 (peer-cert-sha256, 0325)
+    theater.url = "github:colinrozzi/theater/997b7c10e1b577c903fe6e7cfee9896bf8cbb9eb";
     # the root actor (colinrozzi/root, 0297), at release v0.5.0 (0348: the web node's grants) (the 0307 and 0308 grants: colin, 12-07 21:04, root holds the ports; autostart; client 0.3.0 verifies by CA + name, 0325): pinned in flake.lock (rev and narHash),
     # with its own lock, so the wasm is
     # the one that repo builds and releases (nix build github:colinrozzi/root/<rev>#root-wasm)
@@ -88,8 +91,9 @@
         host.lowPorts = true;
         # root's autostart, in this order: the web node's children first and the field node last, so
         # the node's own children (its doors, peer and gate) spawn after root's spawns are done. Two
-        # spawns at once, root's and the node's, hung both inits in host #32's VM test (theater
-        # 82a4106, one CPU; 12-11). field-peer and field-gate are gone since 0343
+        # spawns at once hung both inits under theater 82a4106 on one CPU (host #32's VM test, 12-11);
+        # theater #288 fixed that (edb7ad4d), so the order is no longer needed for that, only kept
+        # for a boot that runs the same way each time. field-peer and field-gate are gone since 0343
         host.rootAutostart = "login,front,front-redirect,viewer-public,viewer-private,field-node";
         # 7443 the gate; 443 the front (colin's OK, 12-11); 80 is open for ACME already (host.nix)
         networking.firewall.allowedTCPPorts = [ 7443 443 ];
