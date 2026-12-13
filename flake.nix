@@ -104,9 +104,7 @@
         # spawns at once hung both inits under theater 82a4106 on one CPU (host #32's VM test, 12-11);
         # theater #288 fixed that (edb7ad4d), so the order is no longer needed for that, only kept
         # for a boot that runs the same way each time. field-peer and field-gate are gone since 0343
-        # the tree starts after the field node: started before it, the node's init never returned in
-        # the VM test (runs 49050667013, 49052150595; 0350), cause not yet known
-        host.rootAutostart = "login,front,front-redirect,viewer-public,viewer-private,field-node,tree-private";
+        host.rootAutostart = "login,front,front-redirect,viewer-public,viewer-private,tree-private,field-node";
         # 7443 the gate; 443 the front (colin's OK, 12-11); 80 is open for ACME already (host.nix)
         networking.firewall.allowedTCPPorts = [ 7443 443 ];
       };

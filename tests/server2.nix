@@ -411,6 +411,9 @@ pkgs.testers.runNixOSTest {
     # 2 GiB: with the tree (0350) root starts seven children before field-node, and at 1 GiB
     # field-node's init never returned (two actor.inits "spinning or thrashing", run 49050667013)
     virtualisation.memorySize = 2048;
+    # a data point (0350): the boot stalls with the tree on one vCPU (runs 49050667013, 49052150595,
+    # 49053445691), not on ivo's one-core runs outside the VM
+    virtualisation.cores = 2;
     # field's node keeps a blob only with 1 GiB free (server.wisp MIN-FREE); the default disk is 1 GiB
     virtualisation.diskSize = 3072;
     # the gate's port, open here for the client; server2's own config keeps it closed until colin opens it
