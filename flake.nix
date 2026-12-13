@@ -38,9 +38,12 @@
       # read, never the door on 7800
       # v0.2.1 (0347): rebuilt with wisp v0.1.90, whose composed bridges carry pack #142/#143 (a
       # refused host or link call writes an empty result and touches nothing else)
+      # v0.2.2 (0350): a cursor is any event reached by the node's own seen chain, a field.seen signed
+      # by its key, whatever its scope (field-node #6), so the seen events written before 0343 moved
+      # the store are cursors again; every other id still "unknown cursor", on every door
       fieldNode = pkgs.fetchurl {
-        url = "https://github.com/colinrozzi/field-node/releases/download/v0.2.1/field-node.wasm";
-        sha256 = "5030519d79c58188bddc84ddbb32296f0a2a89bf14214cd475535654206959dc"; };
+        url = "https://github.com/colinrozzi/field-node/releases/download/v0.2.2/field-node.wasm";
+        sha256 = "58ce3c52137c74c47b9385c27923858d4bfb21dd75cd8f1e777f78744fc6df8a"; };
       # the front (0348): colinrozzi/front's release v0.1.1, front.wasm (the front on :443 and the
       # redirect on :80) and login.wasm (colin's login), each bundled against its manifest template,
       # by their published sha256s (nix build github:colinrozzi/front/v0.1.1 rebuilds the same bytes).
@@ -52,13 +55,14 @@
       loginWasm = pkgs.fetchurl {
         url = "https://github.com/colinrozzi/front/releases/download/v0.1.1/login.wasm";
         sha256 = "d6a648f5dd1db209ffc7e46ccc65214c964478ab4e730a285b4649a36837c3d7"; };
-      # the field viewer (0348): colinrozzi/field-view's release v0.1.0, run twice (public, private).
-      # Rolled back from v0.1.2 (12-13): server2's read doors call some cursors they hand out unknown
-      # (field-node's after-ok?, cedar 4db0a6ea), and v0.1.1/v0.1.2 treat that as a reset, so their
-      # kept snapshot wiped and rebuilt in a loop and pinned a core. Back to v0.1.2+ once fixed.
+      # the field viewer (0348): colinrozzi/field-view's release v0.1.3, run twice (public, private):
+      # stream v1, responsive on a big field, the snapshot kept across restarts, pull (STREAM.md 2.6),
+      # and (v0.1.3) never wiping or resetting for a cursor the node handed out in this run, so a node
+      # that refuses its own cursor stalls and logs instead of looping (12-13: v0.1.1/v0.1.2 pinned a
+      # core on server2 until field-node v0.2.2; nix build github:colinrozzi/field-view/v0.1.3#field-viewer)
       fieldViewer = pkgs.fetchurl {
-        url = "https://github.com/colinrozzi/field-view/releases/download/v0.1.0/field-viewer.wasm";
-        sha256 = "307fcf61f50a02fb992a481c25c5e096de6d0207dd72aa7455b24824602b2ec7"; };
+        url = "https://github.com/colinrozzi/field-view/releases/download/v0.1.3/field-viewer.wasm";
+        sha256 = "876b4945c395f75f037a7fd9b1cd84c63df2b1632858e2c0a8fb7ab52447968e"; };
       # the tree (experiment 0350): colinrozzi/tree-view's release v0.1.3 (progress while a big field
       # comes in; catching up by pull), by its published sha256 (nix build github:colinrozzi/tree-view/v0.1.3#tree-view)
       treeView = pkgs.fetchurl {
