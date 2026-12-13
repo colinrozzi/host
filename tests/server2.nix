@@ -388,6 +388,8 @@ pkgs.testers.runNixOSTest {
   name = "server2";
   nodes.server = { lib, ... }: {
     imports = modules;
+    # DEBUG (0350, ivo/tova): theater's debug log for the stalled boot, and gdb for a thread dump
+    systemd.services.host-theater.environment.RUST_LOG = "info,theater::theater_runtime=debug,theater::actor::runtime=debug,theater::pack_bridge=debug,theater_handler_lifecycle=debug";
     users.users.root.openssh.authorizedKeys.keys = lib.mkForce [ ssh-keys.snakeOilPublicKey ];
     users.users.other = { isNormalUser = true; };
     host.rootAllowlist = lib.mkForce "${testKeys}/allowlist";
@@ -407,7 +409,7 @@ pkgs.testers.runNixOSTest {
       serviceConfig = { Type = "oneshot"; RemainAfterExit = true; ExecStart = "${webSecrets}"; };
     };
     # python3 with PyNaCl: fieldCheck signs its event in the VM (the driver stays stock)
-    environment.systemPackages = [ pkgs.netcat-openbsd (pkgs.python3.withPackages (p: [ p.pynacl ])) rootClient pkgs.openssl ];
+    environment.systemPackages = [ pkgs.netcat-openbsd (pkgs.python3.withPackages (p: [ p.pynacl ])) rootClient pkgs.openssl pkgs.gdb ];
     # 2 GiB: with the tree (0350) root starts seven children before field-node, and at 1 GiB
     # field-node's init never returned (two actor.inits "spinning or thrashing", run 49050667013)
     virtualisation.memorySize = 2048;
@@ -447,6 +449,9 @@ pkgs.testers.runNixOSTest {
             server.wait_until_succeeds("journalctl -u host-theater --no-pager | grep -q 'root: listening on'", timeout=180)
         except Exception:
             print(server.execute("free -m; cat /proc/pressure/memory /proc/pressure/cpu; p=$(systemctl show -p MainPID --value host-theater); grep -E 'VmRSS|VmHWM|Threads' /proc/$p/status; top -b -H -n1 -p $p | head -30")[1])
+            # DEBUG (0350, ivo/tova): every thread's stack at the stall, and the debug log
+            print(server.execute("p=$(systemctl show -p MainPID --value host-theater); gdb -p $p -batch -ex 'set pagination off' -ex 'thread apply all bt' 2>&1 | head -4000")[1])
+            print(server.execute("journalctl -u host-theater --no-pager | tail -3000")[1])
             raise
     client.wait_for_unit("multi-user.target")
 
