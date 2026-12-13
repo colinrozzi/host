@@ -34,11 +34,6 @@ allowed_connect = []
 # no max_connections: it caps nothing on accept (theater #287); the front's caps stand in front
 
 [[handler]]
-type = "process"
-allowed_programs = []
-max_processes = 0
-
-[[handler]]
 type = "keys"
 keys = []
 
@@ -84,6 +79,8 @@ type = "disallow"
 [permission_policy.random]
 type = "disallow"
 
+# (no [[handler]] process block beside it: theater refuses a process config with no process
+# granted, "process is not granted"; host #38's run)
 [permission_policy.process]
 type = "disallow"
 

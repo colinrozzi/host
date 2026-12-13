@@ -763,7 +763,7 @@ pkgs.testers.runNixOSTest {
             udp = block(ms["tree-private"], "udp")
             assert udp["max_sockets"] == 0 and udp["allowed_peers"] == [] and udp["allowed_bind_ports"] == [], f"tree-private: {udp}"
             assert block(ms["tree-private"], "rpc")["callers"] == [], "tree-private: rpc callers"
-            assert block(ms["tree-private"], "keys")["keys"] == [] and block(ms["tree-private"], "process")["allowed_programs"] == []
+            assert block(ms["tree-private"], "keys")["keys"] == []
             assert ms["tree-private"]["permission_policy"]["runtime"]["type"] == "disallow"
             # none of them takes a message from any actor (lux)
             for n in ms:
