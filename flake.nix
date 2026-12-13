@@ -52,18 +52,19 @@
       loginWasm = pkgs.fetchurl {
         url = "https://github.com/colinrozzi/front/releases/download/v0.1.1/login.wasm";
         sha256 = "d6a648f5dd1db209ffc7e46ccc65214c964478ab4e730a285b4649a36837c3d7"; };
-      # the field viewer (0348): colinrozzi/field-view's release v0.1.1, run twice (public, private).
-      # v0.1.1 (0350): stream v1 (hello, reset), stays responsive on a big field (remy), and keeps its
-      # snapshot across restarts under a key of its node and scopes, so a deploy doesn't start
-      # server2's whole field over (nix build github:colinrozzi/field-view/v0.1.1#field-viewer)
+      # the field viewer (0348): colinrozzi/field-view's release v0.1.2, run twice (public, private).
+      # v0.1.1 and v0.1.2 (0350): stream v1 (hello, reset), stays responsive on a big field (remy),
+      # keeps its snapshot across restarts under a key of its node and scopes, and pull (STREAM.md
+      # 2.6): a page catches up as a peer does, in the node's own framing, so a first load of
+      # server2's whole field isn't tens of minutes (nix build github:colinrozzi/field-view/v0.1.2#field-viewer)
       fieldViewer = pkgs.fetchurl {
-        url = "https://github.com/colinrozzi/field-view/releases/download/v0.1.1/field-viewer.wasm";
-        sha256 = "78553f458c0f9b0812650a5b68ace2cc156be8a757e6ce3ee7e104377158c0f1"; };
-      # the tree (experiment 0350): colinrozzi/tree-view's release v0.1.2 (progress while a big field
-      # comes in), by its published sha256 (nix build github:colinrozzi/tree-view/v0.1.2#tree-view)
+        url = "https://github.com/colinrozzi/field-view/releases/download/v0.1.2/field-viewer.wasm";
+        sha256 = "c7c573863ade9901e4c072f51108ca79359e2de4b316977c775682af5e770531"; };
+      # the tree (experiment 0350): colinrozzi/tree-view's release v0.1.3 (progress while a big field
+      # comes in; catching up by pull), by its published sha256 (nix build github:colinrozzi/tree-view/v0.1.3#tree-view)
       treeView = pkgs.fetchurl {
-        url = "https://github.com/colinrozzi/tree-view/releases/download/v0.1.2/tree-view.wasm";
-        sha256 = "47cbb62bf3c4c472b06546ef54a8b30485373c01e27c9d92d6c428bfcb544c0f"; };
+        url = "https://github.com/colinrozzi/tree-view/releases/download/v0.1.3/tree-view.wasm";
+        sha256 = "f504312f3aa7e48dd59a7868d7366307eb340342e5fab1cf8563cb2ee288db06"; };
       # the scopes served to anyone: the lines of hosts/server2/public-scopes that aren't comments,
       # which the node's public door reads and the public viewer's arg scopes repeats
       lines = f: builtins.filter (l: l != "" && builtins.substring 0 1 l != "#")

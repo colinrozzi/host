@@ -787,6 +787,10 @@ pkgs.testers.runNixOSTest {
             assert r.startswith("HTTP/1.1 200") and r.split("\r\n\r\n", 1)[1] == want, r[:600]
             # the stream it reads is still the viewer's, on the same origin
             assert client.succeed(f"{web} get /personal/live/snapshot '{cookie}'").startswith("HTTP/1.1 200")
+            # the page catches up by pull (field-view v0.1.2, STREAM.md 2.6): behind the login, never renderable
+            assert client.succeed(f"{web} get '/personal/live/pull?after=-&pages=1'").startswith("HTTP/1.1 303")
+            r = client.succeed(f"{web} get '/personal/live/pull?after=-&pages=16' '{cookie}'")
+            assert r.startswith("HTTP/1.1 200") and "application/octet-stream" in r and "nosniff" in r and "\r\n\r\nok " in r, r[:400]
 
         with subtest(":80 redirects to https, and only ACME challenges reach lego's port (0348)"):
             r = client.succeed(f"{web} http '/x?y=1'")
