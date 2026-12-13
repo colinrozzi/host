@@ -756,7 +756,7 @@ pkgs.testers.runNixOSTest {
             # the tree (0350): its own listen address, no connect, no filesystem, no key, nothing to run
             tcp = block(ms["tree-private"], "tcp")
             assert tcp["allowed_listen"] == ["127.0.0.1:8097"] and tcp["allowed_connect"] == [], f"tree-private: {tcp}"
-            assert not [h for h in ms["tree-private"]["handler"] if h["type"] == "filesystem"], "tree-private has a filesystem"
+            assert ms["tree-private"]["permission_policy"]["file_system"]["config"]["allowed_paths"] == ["/var/lib/host/tree-private"]
             assert block(ms["tree-private"], "keys")["keys"] == [] and block(ms["tree-private"], "process")["allowed_programs"] == []
             assert ms["tree-private"]["permission_policy"]["runtime"]["type"] == "disallow"
             # none of them takes a message from any actor (lux)

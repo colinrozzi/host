@@ -3,8 +3,7 @@
 # at /personal/tree (the front's longest prefix; /personal itself stays the private viewer's). The
 # page reads its events from the private viewer's stream on the same origin (/personal/live), so
 # this actor reads no field: it connects to nothing, has no filesystem, holds no key, runs nothing.
-# It listens on loopback only (127.0.0.1:8097, the front's route to it). Every block stated, and no
-# filesystem handler at all: the package doesn't import one (tree-view's package/tree-view.toml).
+# It listens on loopback only (127.0.0.1:8097, the front's route to it). Every block stated.
 #
 # Its trust root (tree-view docs/TREE.md 5.3), set here and never read from the field, one start
 # arg a line (trust, then trust-1 .. trust-12; a start arg is at most 256 bytes):
@@ -33,6 +32,13 @@ allowed_listen = ["127.0.0.1:8097"]
 allowed_connect = []
 # no max_connections: it caps nothing on accept (theater #287); the front's caps stand in front
 
+# a filesystem block, as the viewers' manifests have, limited to its own (empty) directory: a block
+# left out keeps the spawner's grant (host #37's debug log: it got root's 17 handlers). The package
+# imports no filesystem, so it can't use this either way
+[[handler]]
+type = "filesystem"
+path = "/"
+
 [[handler]]
 type = "process"
 allowed_programs = []
@@ -49,6 +55,15 @@ senders = []
 
 [[handler]]
 type = "lifecycle"
+
+[permission_policy.file_system]
+type = "restrict"
+[permission_policy.file_system.config]
+read = true
+write = true
+execute = false
+allowed_paths = ["/var/lib/host/tree-private"]
+write_paths = ["/var/lib/host/tree-private"]
 
 [permission_policy.runtime]
 type = "disallow"
