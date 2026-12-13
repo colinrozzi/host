@@ -10,7 +10,9 @@
     # once, so two inits at once no longer hang each other on one CPU; edb7ad4d) and #290 (cached
     # modules no actor holds are dropped, so an upgrade frees the old code; 06b8bc6502ea), on top of
     # 82a4106: #284 (a timed-out send closes the socket), #285, #286 (peer-cert-sha256, 0325)
-    theater.url = "github:colinrozzi/theater/997b7c10e1b577c903fe6e7cfee9896bf8cbb9eb";
+    # bc9ebc9 (0350): 997b7c1 plus #292, theater-cli's spawn drains the global chain subscription
+    # from the start, so root's init (seven children, the tree's included) can't freeze every actor
+    theater.url = "github:colinrozzi/theater/bc9ebc9a62ce8a1668f5f919a4c7b36f1946952c";
     # the root actor (colinrozzi/root, 0297), at release v0.5.1 (0348: the web node's grants; 0350: the tree's 127.0.0.1:8097) (the 0307 and 0308 grants: colin, 12-07 21:04, root holds the ports; autostart; client 0.3.0 verifies by CA + name, 0325): pinned in flake.lock (rev and narHash),
     # with its own lock, so the wasm is
     # the one that repo builds and releases (nix build github:colinrozzi/root/<rev>#root-wasm)
