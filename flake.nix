@@ -52,14 +52,13 @@
       loginWasm = pkgs.fetchurl {
         url = "https://github.com/colinrozzi/front/releases/download/v0.1.1/login.wasm";
         sha256 = "d6a648f5dd1db209ffc7e46ccc65214c964478ab4e730a285b4649a36837c3d7"; };
-      # the field viewer (0348): colinrozzi/field-view's release v0.1.2, run twice (public, private).
-      # v0.1.1 and v0.1.2 (0350): stream v1 (hello, reset), stays responsive on a big field (remy),
-      # keeps its snapshot across restarts under a key of its node and scopes, and pull (STREAM.md
-      # 2.6): a page catches up as a peer does, in the node's own framing, so a first load of
-      # server2's whole field isn't tens of minutes (nix build github:colinrozzi/field-view/v0.1.2#field-viewer)
+      # the field viewer (0348): colinrozzi/field-view's release v0.1.0, run twice (public, private).
+      # Rolled back from v0.1.2 (12-13): server2's read doors call some cursors they hand out unknown
+      # (field-node's after-ok?, cedar 4db0a6ea), and v0.1.1/v0.1.2 treat that as a reset, so their
+      # kept snapshot wiped and rebuilt in a loop and pinned a core. Back to v0.1.2+ once fixed.
       fieldViewer = pkgs.fetchurl {
-        url = "https://github.com/colinrozzi/field-view/releases/download/v0.1.2/field-viewer.wasm";
-        sha256 = "c7c573863ade9901e4c072f51108ca79359e2de4b316977c775682af5e770531"; };
+        url = "https://github.com/colinrozzi/field-view/releases/download/v0.1.0/field-viewer.wasm";
+        sha256 = "307fcf61f50a02fb992a481c25c5e096de6d0207dd72aa7455b24824602b2ec7"; };
       # the tree (experiment 0350): colinrozzi/tree-view's release v0.1.3 (progress while a big field
       # comes in; catching up by pull), by its published sha256 (nix build github:colinrozzi/tree-view/v0.1.3#tree-view)
       treeView = pkgs.fetchurl {
