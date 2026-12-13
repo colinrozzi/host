@@ -756,7 +756,13 @@ pkgs.testers.runNixOSTest {
             # the tree (0350): its own listen address, no connect, no filesystem, no key, nothing to run
             tcp = block(ms["tree-private"], "tcp")
             assert tcp["allowed_listen"] == ["127.0.0.1:8097"] and tcp["allowed_connect"] == [], f"tree-private: {tcp}"
-            assert ms["tree-private"]["permission_policy"]["file_system"]["config"]["allowed_paths"] == ["/var/lib/host/tree-private"]
+            # every type root holds stated, denied or empty (lux)
+            pp = ms["tree-private"]["permission_policy"]
+            for cap in ("file_system", "store", "http_client", "http_framework", "environment", "random", "process", "message_server", "runtime"):
+                assert pp[cap]["type"] == "disallow", f"tree-private: {cap} is {pp.get(cap)}"
+            udp = block(ms["tree-private"], "udp")
+            assert udp["max_sockets"] == 0 and udp["allowed_peers"] == [] and udp["allowed_bind_ports"] == [], f"tree-private: {udp}"
+            assert block(ms["tree-private"], "rpc")["callers"] == [], "tree-private: rpc callers"
             assert block(ms["tree-private"], "keys")["keys"] == [] and block(ms["tree-private"], "process")["allowed_programs"] == []
             assert ms["tree-private"]["permission_policy"]["runtime"]["type"] == "disallow"
             # none of them takes a message from any actor (lux)
