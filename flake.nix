@@ -54,11 +54,11 @@
       fieldViewer = pkgs.fetchurl {
         url = "https://github.com/colinrozzi/field-view/releases/download/v0.1.0/field-viewer.wasm";
         sha256 = "307fcf61f50a02fb992a481c25c5e096de6d0207dd72aa7455b24824602b2ec7"; };
-      # the tree (experiment 0350): colinrozzi/tree-view's release v0.1.0, by its published sha256
-      # (nix build github:colinrozzi/tree-view/v0.1.0#tree-view rebuilds the same bytes)
+      # the tree (experiment 0350): colinrozzi/tree-view's release v0.1.1, by its published sha256
+      # (nix build github:colinrozzi/tree-view/v0.1.1#tree-view rebuilds the same bytes)
       treeView = pkgs.fetchurl {
-        url = "https://github.com/colinrozzi/tree-view/releases/download/v0.1.0/tree-view.wasm";
-        sha256 = "32eea449d1ec5df8b6862fe200756b18b98c0c5d360a0b6c0796547fe010b793"; };
+        url = "https://github.com/colinrozzi/tree-view/releases/download/v0.1.1/tree-view.wasm";
+        sha256 = "2830d5f1a4c46e631e0c1675c346c84bf3decb2dbf90461c382c890826365ea7"; };
       # the scopes served to anyone: the lines of hosts/server2/public-scopes that aren't comments,
       # which the node's public door reads and the public viewer's arg scopes repeats
       lines = f: builtins.filter (l: l != "" && builtins.substring 0 1 l != "#")

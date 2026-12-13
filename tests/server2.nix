@@ -717,7 +717,8 @@ pkgs.testers.runNixOSTest {
             import tomllib
             ist = tomllib.loads(server.succeed("cat /etc/host/manifests/tree-private.toml"))["initial_state"]
             args = dict(a.split(" ", 2)[1:] for a in ist.splitlines() if a.startswith("arg "))
-            want = "".join(f"registrar {k}\n" for k in args["registrars"].split(",")) + "".join(f"pinned {p.split(':')[0]} {p.split(':')[1]}\n" for p in args["pinned"].split(","))
+            want = "".join(args[f"trust-{i}"] + "\n" for i in range(1, int(args["trust"]) + 1))
+            assert want.count("registrar ") == 2 and want.count("pinned ") == 10, want
             r = client.succeed(f"{web} get /personal/tree/trust '{cookie}'")
             assert r.startswith("HTTP/1.1 200") and r.split("\r\n\r\n", 1)[1] == want, r[:600]
             # the stream it reads is still the viewer's, on the same origin
