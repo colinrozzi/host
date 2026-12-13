@@ -408,7 +408,12 @@ pkgs.testers.runNixOSTest {
     };
     # python3 with PyNaCl: fieldCheck signs its event in the VM (the driver stays stock)
     environment.systemPackages = [ pkgs.netcat-openbsd (pkgs.python3.withPackages (p: [ p.pynacl ])) rootClient pkgs.openssl ];
-    virtualisation.memorySize = 1024;
+    # 2 GiB: with the tree (0350) root starts seven children before field-node, and at 1 GiB
+    # field-node's init never returned (two actor.inits "spinning or thrashing", run 49050667013)
+    virtualisation.memorySize = 2048;
+    # a data point (0350): the boot stalls with the tree on one vCPU (runs 49050667013, 49052150595,
+    # 49053445691), not on ivo's one-core runs outside the VM
+    virtualisation.cores = 2;
     # field's node keeps a blob only with 1 GiB free (server.wisp MIN-FREE); the default disk is 1 GiB
     virtualisation.diskSize = 3072;
     # the gate's port, open here for the client; server2's own config keeps it closed until colin opens it
@@ -643,14 +648,14 @@ pkgs.testers.runNixOSTest {
 
     if has_root:
         with subtest("the web node: root starts the front, its redirect, the login and the two viewers (0348)"):
-            for name in ("login", "front", "front-redirect", "viewer-public", "viewer-private"):
+            for name in ("login", "front", "front-redirect", "viewer-public", "viewer-private", "tree-private"):
                 server.wait_until_succeeds(f"journalctl -u host-theater --no-pager | grep -q 'root: autostart {name} -> ok'", timeout=60)
-            for port in (443, 80, 8090, 8095, 8096, 7801, 7802):
+            for port in (443, 80, 8090, 8095, 8096, 8097, 7801, 7802):
                 server.wait_for_open_port(port)
             # 443 and 80 from the network; the services and the node's doors on loopback only
             client.succeed("nc -z -w 5 server 443")
             client.succeed("nc -z -w 5 server 80")
-            for port in (8090, 8095, 8096, 7801, 7802):
+            for port in (8090, 8095, 8096, 8097, 7801, 7802):
                 client.fail(f"nc -z -w 3 server {port}")
             # the login made nothing new: it kept the session key it was given, and wrote its public
             # half where the front's manifest takes it from
@@ -696,12 +701,33 @@ pkgs.testers.runNixOSTest {
             assert client.succeed(f"{web} get /personal/live/snapshot '{forged}'").startswith("HTTP/1.1 303")
             assert client.succeed(f"{web} login 'wrong password'").startswith("HTTP/1.1 401")
             r = client.succeed(f"{web} login 'vm password'")
-            assert r.startswith("HTTP/1.1 303"), r[:300]
+            # a login lands on /personal, since / is the public viewer (front v0.1.1's after-login, 0349)
+            assert r.startswith("HTTP/1.1 303") and "Location: /personal\r\n" in r, r[:300]
             cookie = [l.split(":", 1)[1].strip().split(";")[0] for l in r.split("\r\n") if l.lower().startswith("set-cookie:") and "__Host-front=" in l][0]
             client.wait_until_succeeds(f"{web} get /personal/live/snapshot '{cookie}' | grep -q {team}", timeout=60)
             r = client.succeed(f"{web} get /personal/live/snapshot '{cookie}'")
             assert r.startswith("HTTP/1.1 200") and pub in r and priv not in r, r[:300]
             assert client.succeed(f"{web} get /personal '{cookie}'").startswith("HTTP/1.1 200")
+
+        with subtest("the tree at /personal/tree: refused without the login, served after it, with its trust root (0350)"):
+            r = client.succeed(f"{web} get /personal/tree/")
+            assert r.startswith("HTTP/1.1 303") and "Location: /login\r\n" in r, r[:300]
+            r = client.succeed(f"{web} get /personal/tree/trust")
+            assert r.startswith("HTTP/1.1 303") and "registrar" not in r, r[:300]
+            r = client.succeed(f"{web} get /personal/tree/ '{cookie}'")
+            assert r.startswith("HTTP/1.1 200") and "text/html" in r and "a/tree.js" in r and "Content-Security-Policy" in r, r[:400]
+            r = client.succeed(f"{web} get /personal/tree/a/tree.js '{cookie}'")
+            assert r.startswith("HTTP/1.1 200") and "text/javascript" in r, r[:300]
+            # the trust text is exactly the manifest's args, a line each
+            import tomllib
+            ist = tomllib.loads(server.succeed("cat /etc/host/manifests/tree-private.toml"))["initial_state"]
+            args = dict(a.split(" ", 2)[1:] for a in ist.splitlines() if a.startswith("arg "))
+            want = "".join(args[f"trust-{i}"] + "\n" for i in range(1, int(args["trust"]) + 1))
+            assert want.count("registrar ") == 2 and want.count("pinned ") == 10, want
+            r = client.succeed(f"{web} get /personal/tree/trust '{cookie}'")
+            assert r.startswith("HTTP/1.1 200") and r.split("\r\n\r\n", 1)[1] == want, r[:600]
+            # the stream it reads is still the viewer's, on the same origin
+            assert client.succeed(f"{web} get /personal/live/snapshot '{cookie}'").startswith("HTTP/1.1 200")
 
         with subtest(":80 redirects to https, and only ACME challenges reach lego's port (0348)"):
             r = client.succeed(f"{web} http '/x?y=1'")
@@ -720,14 +746,26 @@ pkgs.testers.runNixOSTest {
 
         with subtest("each viewer reaches only its door; a probe with the public viewer's grant reaches nothing else (0348, lux)"):
             import tomllib
-            ms = {n: tomllib.loads(server.succeed(f"cat /etc/host/manifests/{n}.toml")) for n in ("viewer-public", "viewer-private", "front", "front-redirect", "login")}
+            ms = {n: tomllib.loads(server.succeed(f"cat /etc/host/manifests/{n}.toml")) for n in ("viewer-public", "viewer-private", "tree-private", "front", "front-redirect", "login")}
             def block(m, t): return [h for h in m["handler"] if h["type"] == t][0]
             for n, listen, door in (("viewer-public", "127.0.0.1:8095", "127.0.0.1:7801"), ("viewer-private", "127.0.0.1:8096", "127.0.0.1:7802")):
                 tcp = block(ms[n], "tcp")
                 assert tcp["allowed_listen"] == [listen] and tcp["allowed_connect"] == [door], f"{n}: {tcp}"
                 assert block(ms[n], "keys")["keys"] == [] and block(ms[n], "process")["allowed_programs"] == [], n
                 assert ms[n]["permission_policy"]["runtime"]["type"] == "disallow", n
-            # none of the five takes a message from any actor (lux)
+            # the tree (0350): its own listen address, no connect, no filesystem, no key, nothing to run
+            tcp = block(ms["tree-private"], "tcp")
+            assert tcp["allowed_listen"] == ["127.0.0.1:8097"] and tcp["allowed_connect"] == [], f"tree-private: {tcp}"
+            # every type root holds stated, denied or empty (lux)
+            pp = ms["tree-private"]["permission_policy"]
+            for cap in ("file_system", "store", "http_client", "http_framework", "environment", "random", "process", "message_server", "runtime"):
+                assert pp[cap]["type"] == "disallow", f"tree-private: {cap} is {pp.get(cap)}"
+            udp = block(ms["tree-private"], "udp")
+            assert udp["max_sockets"] == 0 and udp["allowed_peers"] == [] and udp["allowed_bind_ports"] == [], f"tree-private: {udp}"
+            assert block(ms["tree-private"], "rpc")["callers"] == [], "tree-private: rpc callers"
+            assert block(ms["tree-private"], "keys")["keys"] == []
+            assert ms["tree-private"]["permission_policy"]["runtime"]["type"] == "disallow"
+            # none of them takes a message from any actor (lux)
             for n in ms:
                 assert block(ms[n], "message-server")["senders"] == [], f"{n}: {block(ms[n], 'message-server')}"
             # the front and the redirect cap connections from all sources, not only per source
@@ -737,7 +775,7 @@ pkgs.testers.runNixOSTest {
             for n in ms:
                 assert "7800" not in server.succeed(f"grep -v '^#' /etc/host/manifests/{n}.toml"), f"{n} names 7800"
             # the front connects only to its routes' loopback ports, the redirect only to lego's
-            assert block(ms["front"], "tcp")["allowed_connect"] == ["127.0.0.1:8095", "127.0.0.1:8090", "127.0.0.1:8096"]
+            assert block(ms["front"], "tcp")["allowed_connect"] == ["127.0.0.1:8095", "127.0.0.1:8090", "127.0.0.1:8096", "127.0.0.1:8097"]
             assert block(ms["front-redirect"], "tcp")["allowed_connect"] == ["127.0.0.1:8402"]
             pin = server.succeed(f"{in_theater} root fingerprint /var/lib/host/tls/cert.pem").strip()
             ask = f"root --host server --connect server:7900 --pin {pin} --key ${testKeys}/vmop.key --as vmop"

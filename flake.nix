@@ -10,11 +10,13 @@
     # once, so two inits at once no longer hang each other on one CPU; edb7ad4d) and #290 (cached
     # modules no actor holds are dropped, so an upgrade frees the old code; 06b8bc6502ea), on top of
     # 82a4106: #284 (a timed-out send closes the socket), #285, #286 (peer-cert-sha256, 0325)
-    theater.url = "github:colinrozzi/theater/997b7c10e1b577c903fe6e7cfee9896bf8cbb9eb";
-    # the root actor (colinrozzi/root, 0297), at release v0.5.0 (0348: the web node's grants) (the 0307 and 0308 grants: colin, 12-07 21:04, root holds the ports; autostart; client 0.3.0 verifies by CA + name, 0325): pinned in flake.lock (rev and narHash),
+    # bc9ebc9 (0350): 997b7c1 plus #292, theater-cli's spawn drains the global chain subscription
+    # from the start, so root's init (seven children, the tree's included) can't freeze every actor
+    theater.url = "github:colinrozzi/theater/bc9ebc9a62ce8a1668f5f919a4c7b36f1946952c";
+    # the root actor (colinrozzi/root, 0297), at release v0.5.1 (0348: the web node's grants; 0350: the tree's 127.0.0.1:8097) (the 0307 and 0308 grants: colin, 12-07 21:04, root holds the ports; autostart; client 0.3.0 verifies by CA + name, 0325): pinned in flake.lock (rev and narHash),
     # with its own lock, so the wasm is
     # the one that repo builds and releases (nix build github:colinrozzi/root/<rev>#root-wasm)
-    root.url = "github:colinrozzi/root/v0.5.0";
+    root.url = "github:colinrozzi/root/v0.5.1";
   };
 
   outputs = { self, nixpkgs, disko, theater, root, ... }:
@@ -39,19 +41,26 @@
       fieldNode = pkgs.fetchurl {
         url = "https://github.com/colinrozzi/field-node/releases/download/v0.2.1/field-node.wasm";
         sha256 = "5030519d79c58188bddc84ddbb32296f0a2a89bf14214cd475535654206959dc"; };
-      # the front (0348): colinrozzi/front's release v0.1.0, front.wasm (the front on :443 and the
+      # the front (0348): colinrozzi/front's release v0.1.1, front.wasm (the front on :443 and the
       # redirect on :80) and login.wasm (colin's login), each bundled against its manifest template,
-      # by their published sha256s (nix build github:colinrozzi/front/v0.1.0 rebuilds the same bytes)
+      # by their published sha256s (nix build github:colinrozzi/front/v0.1.1 rebuilds the same bytes).
+      # v0.1.1 (0349, 0350): the login's after-login, and /logout only on a same-origin POST, which
+      # also clears the site's storage; front.wasm is the same bytes as v0.1.0's
       frontWasm = pkgs.fetchurl {
-        url = "https://github.com/colinrozzi/front/releases/download/v0.1.0/front.wasm";
+        url = "https://github.com/colinrozzi/front/releases/download/v0.1.1/front.wasm";
         sha256 = "d197b9c2f868f6fcb9de23a2fba658ea2c80b0edd5419729733f2a68bdf00439"; };
       loginWasm = pkgs.fetchurl {
-        url = "https://github.com/colinrozzi/front/releases/download/v0.1.0/login.wasm";
-        sha256 = "309f11dcb1fdcb436304b54d3020e5d0cb8f2c941e9f48f2183f5315f736c8f9"; };
+        url = "https://github.com/colinrozzi/front/releases/download/v0.1.1/login.wasm";
+        sha256 = "d6a648f5dd1db209ffc7e46ccc65214c964478ab4e730a285b4649a36837c3d7"; };
       # the field viewer (0348): colinrozzi/field-view's release v0.1.0, run twice (public, private)
       fieldViewer = pkgs.fetchurl {
         url = "https://github.com/colinrozzi/field-view/releases/download/v0.1.0/field-viewer.wasm";
         sha256 = "307fcf61f50a02fb992a481c25c5e096de6d0207dd72aa7455b24824602b2ec7"; };
+      # the tree (experiment 0350): colinrozzi/tree-view's release v0.1.1, by its published sha256
+      # (nix build github:colinrozzi/tree-view/v0.1.1#tree-view rebuilds the same bytes)
+      treeView = pkgs.fetchurl {
+        url = "https://github.com/colinrozzi/tree-view/releases/download/v0.1.1/tree-view.wasm";
+        sha256 = "2830d5f1a4c46e631e0c1675c346c84bf3decb2dbf90461c382c890826365ea7"; };
       # the scopes served to anyone: the lines of hosts/server2/public-scopes that aren't comments,
       # which the node's public door reads and the public viewer's arg scopes repeats
       lines = f: builtins.filter (l: l != "" && builtins.substring 0 1 l != "#")
@@ -85,6 +94,9 @@
         host.services.viewer-public = { package = fieldViewer; manifest = ./hosts/server2/manifests/viewer-public.toml;
           substitute."@SCOPES@" = publicScopes; };
         host.services.viewer-private = { package = fieldViewer; manifest = ./hosts/server2/manifests/viewer-private.toml; };
+        # the tree (0350) at /personal/tree, behind the login: its page reads the private viewer's
+        # stream on the same origin; its trust root is in its manifest
+        host.services.tree-private = { package = treeView; manifest = ./hosts/server2/manifests/tree-private.toml; };
         # lego answers HTTP-01 on loopback; the front's redirect holds :80 and proxies challenges to it
         host.acmeListenHTTP = "127.0.0.1:8402";
         # the front binds 443 and 80, so host-theater holds CAP_NET_BIND_SERVICE (and nothing more)
@@ -94,7 +106,7 @@
         # spawns at once hung both inits under theater 82a4106 on one CPU (host #32's VM test, 12-11);
         # theater #288 fixed that (edb7ad4d), so the order is no longer needed for that, only kept
         # for a boot that runs the same way each time. field-peer and field-gate are gone since 0343
-        host.rootAutostart = "login,front,front-redirect,viewer-public,viewer-private,field-node";
+        host.rootAutostart = "login,front,front-redirect,viewer-public,viewer-private,tree-private,field-node";
         # 7443 the gate; 443 the front (colin's OK, 12-11); 80 is open for ACME already (host.nix)
         networking.firewall.allowedTCPPorts = [ 7443 443 ];
       };

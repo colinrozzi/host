@@ -181,16 +181,16 @@
         "theater": "theater"
       },
       "locked": {
-        "lastModified": 1796992571,
-        "narHash": "sha256-+MkA+CBBssKyhfMbxMtxC0lp6AFFZzXO6dfUvPbgkh4=",
+        "lastModified": 1797123850,
+        "narHash": "sha256-Pfd1hURrfBVXG7aIAxPrJLcpXi8eHqLlZPwCq4aIU7I=",
         "owner": "colinrozzi",
         "repo": "root",
-        "rev": "adcf5b8a99b50ab867900db4a13957230d3badb1",
+        "rev": "728d0bf1de6e0d89266f1df133cdbfa040d0257e",
         "type": "github"
       },
       "original": {
         "owner": "colinrozzi",
-        "ref": "v0.5.0",
+        "ref": "v0.5.1",
         "repo": "root",
         "type": "github"
       }
@@ -319,17 +319,17 @@
         "rust-overlay": "rust-overlay_3"
       },
       "locked": {
-        "lastModified": 1797115711,
-        "narHash": "sha256-UMGEkDHMAiylPHuoGgVMKZ1wsJf7uout+dEnSGZ67II=",
+        "lastModified": 1797173697,
+        "narHash": "sha256-rpiCaE/UosOH0kroA5OsSijrt3G8hYChebiTsxoOr00=",
         "owner": "colinrozzi",
         "repo": "theater",
-        "rev": "997b7c10e1b577c903fe6e7cfee9896bf8cbb9eb",
+        "rev": "bc9ebc9a62ce8a1668f5f919a4c7b36f1946952c",
         "type": "github"
       },
       "original": {
         "owner": "colinrozzi",
         "repo": "theater",
-        "rev": "997b7c10e1b577c903fe6e7cfee9896bf8cbb9eb",
+        "rev": "bc9ebc9a62ce8a1668f5f919a4c7b36f1946952c",
         "type": "github"
       }
     }
