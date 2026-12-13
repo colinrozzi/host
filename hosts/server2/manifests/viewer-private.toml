@@ -1,5 +1,5 @@
 # server2's private field viewer (0348): field-viewer.wasm from colinrozzi/field-view's release
-# v0.1.0. It serves every scope the node shares (never private/), behind colin's login at the front,
+# v0.1.1. It serves every scope the node shares (never private/), behind colin's login at the front,
 # at /personal: the page, /live (SSE) and /live/snapshot. It reads the field node only through its
 # reader door, 127.0.0.1:7802, which serves every scope but private/, and never writes: no viewer
 # names the node's own door, 7800, which admits. It listens on loopback only (127.0.0.1:8096, the
