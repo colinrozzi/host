@@ -39,15 +39,17 @@
       fieldNode = pkgs.fetchurl {
         url = "https://github.com/colinrozzi/field-node/releases/download/v0.2.1/field-node.wasm";
         sha256 = "5030519d79c58188bddc84ddbb32296f0a2a89bf14214cd475535654206959dc"; };
-      # the front (0348): colinrozzi/front's release v0.1.0, front.wasm (the front on :443 and the
+      # the front (0348): colinrozzi/front's release v0.1.1, front.wasm (the front on :443 and the
       # redirect on :80) and login.wasm (colin's login), each bundled against its manifest template,
-      # by their published sha256s (nix build github:colinrozzi/front/v0.1.0 rebuilds the same bytes)
+      # by their published sha256s (nix build github:colinrozzi/front/v0.1.1 rebuilds the same bytes).
+      # v0.1.1 (0349, 0350): the login's after-login, and /logout only on a same-origin POST, which
+      # also clears the site's storage; front.wasm is the same bytes as v0.1.0's
       frontWasm = pkgs.fetchurl {
-        url = "https://github.com/colinrozzi/front/releases/download/v0.1.0/front.wasm";
+        url = "https://github.com/colinrozzi/front/releases/download/v0.1.1/front.wasm";
         sha256 = "d197b9c2f868f6fcb9de23a2fba658ea2c80b0edd5419729733f2a68bdf00439"; };
       loginWasm = pkgs.fetchurl {
-        url = "https://github.com/colinrozzi/front/releases/download/v0.1.0/login.wasm";
-        sha256 = "309f11dcb1fdcb436304b54d3020e5d0cb8f2c941e9f48f2183f5315f736c8f9"; };
+        url = "https://github.com/colinrozzi/front/releases/download/v0.1.1/login.wasm";
+        sha256 = "d6a648f5dd1db209ffc7e46ccc65214c964478ab4e730a285b4649a36837c3d7"; };
       # the field viewer (0348): colinrozzi/field-view's release v0.1.0, run twice (public, private)
       fieldViewer = pkgs.fetchurl {
         url = "https://github.com/colinrozzi/field-view/releases/download/v0.1.0/field-viewer.wasm";

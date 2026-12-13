@@ -696,7 +696,8 @@ pkgs.testers.runNixOSTest {
             assert client.succeed(f"{web} get /personal/live/snapshot '{forged}'").startswith("HTTP/1.1 303")
             assert client.succeed(f"{web} login 'wrong password'").startswith("HTTP/1.1 401")
             r = client.succeed(f"{web} login 'vm password'")
-            assert r.startswith("HTTP/1.1 303"), r[:300]
+            # a login lands on /personal, since / is the public viewer (front v0.1.1's after-login, 0349)
+            assert r.startswith("HTTP/1.1 303") and "Location: /personal\r\n" in r, r[:300]
             cookie = [l.split(":", 1)[1].strip().split(";")[0] for l in r.split("\r\n") if l.lower().startswith("set-cookie:") and "__Host-front=" in l][0]
             client.wait_until_succeeds(f"{web} get /personal/live/snapshot '{cookie}' | grep -q {team}", timeout=60)
             r = client.succeed(f"{web} get /personal/live/snapshot '{cookie}'")

@@ -1,4 +1,4 @@
-# server2's front (0348): front.wasm from colinrozzi/front's release v0.1.0 in its front mode, the one
+# server2's front (0348): front.wasm from colinrozzi/front's release v0.1.1 in its front mode, the one
 # actor on :443. It terminates TLS with root's certificate and key (acme's Let's Encrypt certificate
 # for @HOST@, bound read-only at root's server_tls paths, 0346; theater requires a child's to be its
 # spawner's exactly) and routes by path on @HOST@ to loopback services only:
