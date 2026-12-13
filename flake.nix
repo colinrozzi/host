@@ -52,6 +52,11 @@
       fieldViewer = pkgs.fetchurl {
         url = "https://github.com/colinrozzi/field-view/releases/download/v0.1.0/field-viewer.wasm";
         sha256 = "307fcf61f50a02fb992a481c25c5e096de6d0207dd72aa7455b24824602b2ec7"; };
+      # the tree (experiment 0350): colinrozzi/tree-view's release v0.1.0, by its published sha256
+      # (nix build github:colinrozzi/tree-view/v0.1.0#tree-view rebuilds the same bytes)
+      treeView = pkgs.fetchurl {
+        url = "https://github.com/colinrozzi/tree-view/releases/download/v0.1.0/tree-view.wasm";
+        sha256 = "32eea449d1ec5df8b6862fe200756b18b98c0c5d360a0b6c0796547fe010b793"; };
       # the scopes served to anyone: the lines of hosts/server2/public-scopes that aren't comments,
       # which the node's public door reads and the public viewer's arg scopes repeats
       lines = f: builtins.filter (l: l != "" && builtins.substring 0 1 l != "#")
@@ -85,6 +90,9 @@
         host.services.viewer-public = { package = fieldViewer; manifest = ./hosts/server2/manifests/viewer-public.toml;
           substitute."@SCOPES@" = publicScopes; };
         host.services.viewer-private = { package = fieldViewer; manifest = ./hosts/server2/manifests/viewer-private.toml; };
+        # the tree (0350) at /personal/tree, behind the login: its page reads the private viewer's
+        # stream on the same origin; its trust root is in its manifest
+        host.services.tree-private = { package = treeView; manifest = ./hosts/server2/manifests/tree-private.toml; };
         # lego answers HTTP-01 on loopback; the front's redirect holds :80 and proxies challenges to it
         host.acmeListenHTTP = "127.0.0.1:8402";
         # the front binds 443 and 80, so host-theater holds CAP_NET_BIND_SERVICE (and nothing more)
@@ -94,7 +102,7 @@
         # spawns at once hung both inits under theater 82a4106 on one CPU (host #32's VM test, 12-11);
         # theater #288 fixed that (edb7ad4d), so the order is no longer needed for that, only kept
         # for a boot that runs the same way each time. field-peer and field-gate are gone since 0343
-        host.rootAutostart = "login,front,front-redirect,viewer-public,viewer-private,field-node";
+        host.rootAutostart = "login,front,front-redirect,viewer-public,viewer-private,tree-private,field-node";
         # 7443 the gate; 443 the front (colin's OK, 12-11); 80 is open for ACME already (host.nix)
         networking.firewall.allowedTCPPorts = [ 7443 443 ];
       };

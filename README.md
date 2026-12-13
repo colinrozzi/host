@@ -238,6 +238,14 @@ package pinned by sha256 (flake.nix), started by root's autostart:
   no viewer can connect to the node's own door (7800). So a request without a login reaches
   only the public scopes, even if the public viewer's own filter (the same list, its second
   layer) had a bug.
+- **tree-private** (colinrozzi/tree-view's tree-view.wasm, experiment 0350): loopback
+  127.0.0.1:8097, routed by the front at `/personal/tree` behind the same login (the longest
+  prefix wins, so the rest of `/personal` stays the private viewer's). It serves the tree's page,
+  its files and its trust root, and reads no field: the page reads the private viewer's stream on
+  the same origin. It connects to nothing and has no filesystem, key or programs. Its trust root
+  (`registrars`, `pinned` in hosts/server2/manifests/tree-private.toml) is the field's registrar
+  keys and the protected names' current keys; when colin's phone adds or retires a key of a
+  protected name, move it there too, or the tree shows that name as "claims".
 
 Ports: 443 is open in the firewall (colin's OK, 12-11), and 80 already was (ACME). Binding them takes host-theater's one capability, `CAP_NET_BIND_SERVICE` (`host.lowPorts`), bounding and ambient, under NoNewPrivileges; an actor still listens only where its manifest allows. Ambient capabilities pass to the programs the process handler runs (today only `df`), so any new `allowed_programs` entry can bind below 1024 too.
 

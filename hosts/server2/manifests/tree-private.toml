@@ -1,0 +1,53 @@
+# server2's tree (experiment 0350): tree-view.wasm from colinrozzi/tree-view's release v0.1.0. It
+# serves the tree's page, the files it loads and its trust root, behind colin's login at the front,
+# at /personal/tree (the front's longest prefix; /personal itself stays the private viewer's). The
+# page reads its events from the private viewer's stream on the same origin (/personal/live), so
+# this actor reads no field: it connects to nothing, has no filesystem, holds no key, runs nothing.
+# It listens on loopback only (127.0.0.1:8097, the front's route to it). Every block stated, and no
+# filesystem handler at all: the package doesn't import one (tree-view's package/tree-view.toml).
+#
+# Its trust root (tree-view docs/TREE.md 5.3), set here and never read from the field:
+#   registrars  the keys the node's rules let write id/ (field rules: "id/ <key>"), the desktop's
+#               and server3's node keys
+#   pinned      the current keys of the protected names, whose id/ events only colin's phone may
+#               write (rules: "id/<name> bb15608b..."; 0195): colin, tova, prs, runner.desktop,
+#               runner.server3, github, actions, checks. A key colin's phone adds or retires there
+#               needs this list moved too, or the tree shows that name as "claims"
+name = "tree-private"
+version = "0.1.0"
+package = "@PACKAGE@"
+initial_state = "start package-start.wisp\narg listen 127.0.0.1:8097\narg base /personal\narg registrars 37af9c74147c979cd3d3f19de9c2fcade4a531c5e51f88a51e5caeec49d59a68,0ed5b6846dc097541f11b86dab670eb1a64c44b54b87c9429df28e5fc6bb9337\narg pinned colin:20404deff1492b4c8c67c837f84c3d77f7d53409b7c9e66bc83da098f8f434f0,colin:574c3511fa2a40c6fd859723ba1caeb1668e414ef7718cb1577400aff8155f2d,tova:1908c021edbb19d46c8474cac5cd50731a097a822628c26345491b70ec514082,prs:ba6307efdae051f9e80ed84cb84e97660a20f4a36e0a0b8ee2567028a43df4b6,runner.desktop:5e1f0edbf0a5864c811b6fe1327f03685e3c2e8a0da1e4b4ddf61b4c0f2e8744,runner.desktop:7bb96d5abcbedcef700634bb0dd3375e53c262c3fca4b9fe03a078f333fbfff4,runner.server3:414b4541a43c251009e8ddc528aa428919e0d4cf54afceea1037a03c528bcc2b,github:015406a7614d70d94c27f1cc010fb3a70fa00e13d1d34b55c88cd2496719fdab,actions:739d508442bb8ba2564da36d5d30207e4a2ac21e73cb0800ff14b91989688376,checks:a2380bfe0275e4c720f447538253ca3535274bbc41df221e9320a3d71d632b79"
+
+# its own id: the start file needs it
+[[handler]]
+type = "self"
+
+# the start file runs from a timer; the tree sets none
+[[handler]]
+type = "timer"
+
+[[handler]]
+type = "tcp"
+allowed_listen = ["127.0.0.1:8097"]
+allowed_connect = []
+# no max_connections: it caps nothing on accept (theater #287); the front's caps stand in front
+
+[[handler]]
+type = "process"
+allowed_programs = []
+max_processes = 0
+
+[[handler]]
+type = "keys"
+keys = []
+
+# no messages, from any actor, and no lifecycle (lux)
+[[handler]]
+type = "message-server"
+senders = []
+
+[[handler]]
+type = "lifecycle"
+
+[permission_policy.runtime]
+type = "disallow"
