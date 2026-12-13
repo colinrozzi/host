@@ -17,6 +17,8 @@ type = "self"
 type = "tcp"
 allowed_listen = ["0.0.0.0:80"]
 allowed_connect = ["127.0.0.1:8402"]
+# max_connections caps nothing on accept (theater #287; lux, 0351): kept as written, the real cap
+# is arg max-clients, front.wisp's
 max_connections = 256
 connect_timeout_secs = 1
 

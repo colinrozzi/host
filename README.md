@@ -56,8 +56,10 @@ root.wasm and its manifest.toml in /etc/host/root, and runs it with
   root's grant, so each manifest states all of them, denied or narrowed (0351):
   the ten permission policies (disallowed unless used; timing left for the timer),
   udp with no socket, rpc with no caller. Of the policies, theater enforces only
-  file_system, http_client, process and runtime yet; store, random and
-  message_server are stated but no handler reads them, and podman, loop and
+  file_system, http_client, process and runtime yet. The store, random and
+  message_server disallows are inert until experiment 0353: documentation, not
+  enforcement. What limits those types today is each package's imports (and
+  message-server's `senders`), so don't count on them. podman, loop and
   terminal can't be narrowed at all (theater gaps). The VM test reads each
   child's running handler set from theater's debug log, since theater has no
   query for an actor's handlers or effective permissions.

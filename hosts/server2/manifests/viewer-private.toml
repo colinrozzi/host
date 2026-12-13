@@ -21,6 +21,8 @@ type = "timer"
 type = "tcp"
 allowed_listen = ["127.0.0.1:8096"]
 allowed_connect = ["127.0.0.1:7802"]
+# max_connections caps nothing on accept (theater #287; lux, 0351): kept as written, the real cap
+# is the front's
 max_connections = 64
 
 [[handler]]
