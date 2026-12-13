@@ -4,7 +4,8 @@
 # reader door, 127.0.0.1:7802, which serves every scope but private/, and never writes: no viewer
 # names the node's own door, 7800, which admits. It listens on loopback only (127.0.0.1:8096, the
 # front's route to it), holds no key, runs nothing, and writes only its state, /var/lib/host/viewer-
-# private. Every block stated.
+# private. Every handler type root holds
+# stated, denied or empty (0351).
 name = "viewer-private"
 version = "0.1.0"
 package = "@PACKAGE@"
@@ -20,16 +21,13 @@ type = "timer"
 type = "tcp"
 allowed_listen = ["127.0.0.1:8096"]
 allowed_connect = ["127.0.0.1:7802"]
+# max_connections caps nothing on accept (theater #287; lux, 0351): kept as written, the real cap
+# is the front's
 max_connections = 64
 
 [[handler]]
 type = "filesystem"
 path = "/"
-
-[[handler]]
-type = "process"
-allowed_programs = []
-max_processes = 0
 
 [[handler]]
 type = "keys"
@@ -43,6 +41,26 @@ senders = []
 [[handler]]
 type = "lifecycle"
 
+# Every handler type root holds is stated, denied or empty (0351, as tree-private): a type left
+# out is inherited from root as root has it (theater's narrow_with_configs). udp: no socket; rpc:
+# no actor may call it
+[[handler]]
+type = "udp"
+allowed_bind_ports = []
+allowed_peers = []
+allowed_multicast_groups = []
+max_sockets = 0
+
+[[handler]]
+type = "rpc"
+callers = []
+
+# the capabilities with a policy, each disallowed but timing (the timer it runs on), file_system
+# (its own directory): a disallowed one is "not granted". Of these, theater bc9ebc9 enforces
+# file_system, http_client, process and runtime (their handlers' set_permissions); store, random and
+# message_server are stated for when it does: no handler reads them yet (0351, a theater gap). No
+# [[handler]] process block beside a disallowed process: theater refuses it ("process is not
+# granted"; host #38's run)
 [permission_policy.file_system]
 type = "restrict"
 [permission_policy.file_system.config]
@@ -52,5 +70,28 @@ execute = false
 allowed_paths = ["/var/lib/host/viewer-private"]
 write_paths = ["/var/lib/host/viewer-private"]
 
+[permission_policy.store]
+type = "disallow"
+
+[permission_policy.http_client]
+type = "disallow"
+
+[permission_policy.http_framework]
+type = "disallow"
+
+[permission_policy.environment]
+type = "disallow"
+
+[permission_policy.random]
+type = "disallow"
+
+[permission_policy.process]
+type = "disallow"
+
+[permission_policy.message_server]
+type = "disallow"
+
+# podman, loop and terminal have neither a policy nor a config that narrows them, so a child keeps
+# root's; the package doesn't import them. A theater gap
 [permission_policy.runtime]
 type = "disallow"

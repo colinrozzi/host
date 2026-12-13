@@ -63,6 +63,36 @@ keys = ["server2-node", "server2-gate", "server2-peer"]
 [[handler]]
 type = "random"
 
+# Every other handler type root holds is stated, denied or empty (0351, as tree-private): a type
+# left out is inherited from root as root has it (theater's narrow_with_configs), and the entry's
+# three get no more than this. udp: no socket; rpc: no actor may call it
+[[handler]]
+type = "udp"
+allowed_bind_ports = []
+allowed_peers = []
+allowed_multicast_groups = []
+max_sockets = 0
+
+[[handler]]
+type = "rpc"
+callers = []
+
+# the capabilities with a policy: file_system and runtime restricted (below); process, random and
+# message_server, which it uses, narrowed by their [[handler]] blocks above; timing, the timer it
+# runs on; the rest disallowed, a disallowed one "not granted". theater bc9ebc9 enforces
+# http_client's; store's no handler reads yet (0351, a theater gap)
+[permission_policy.store]
+type = "disallow"
+
+[permission_policy.http_client]
+type = "disallow"
+
+[permission_policy.http_framework]
+type = "disallow"
+
+[permission_policy.environment]
+type = "disallow"
+
 [permission_policy.file_system]
 type = "restrict"
 [permission_policy.file_system.config]
@@ -72,6 +102,8 @@ execute = false
 allowed_paths = ["/var/lib/host/field-node"]
 write_paths = ["/var/lib/host/field-node"]
 
+# podman, loop and terminal have neither a policy nor a config that narrows them, so a child keeps
+# root's; the package doesn't import them. A theater gap
 [permission_policy.runtime]
 type = "restrict"
 config = { inspect = false, mutate = false, children = true }

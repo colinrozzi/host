@@ -28,6 +28,8 @@ type = "self"
 type = "tcp"
 allowed_listen = ["0.0.0.0:443"]
 allowed_connect = ["127.0.0.1:8095", "127.0.0.1:8090", "127.0.0.1:8096", "127.0.0.1:8097"]
+# max_connections caps nothing on accept (theater #287; lux, 0351): kept as written, the real cap
+# is arg max-clients, front.wisp's
 max_connections = 256
 connect_timeout_secs = 1
 server_tls = { enabled = true, cert = "/var/lib/host/tls/cert.pem", key = "/var/lib/host/tls/key.pem", auto_handshake = true }
@@ -35,15 +37,6 @@ server_tls = { enabled = true, cert = "/var/lib/host/tls/cert.pem", key = "/var/
 # the deadline sweep; the start file runs on it
 [[handler]]
 type = "timer"
-
-[[handler]]
-type = "filesystem"
-path = "/"
-
-[[handler]]
-type = "process"
-allowed_programs = []
-max_processes = 0
 
 [[handler]]
 type = "keys"
@@ -57,14 +50,50 @@ senders = []
 [[handler]]
 type = "lifecycle"
 
-[permission_policy.file_system]
-type = "restrict"
-[permission_policy.file_system.config]
-read = false
-write = false
-execute = false
-allowed_paths = []
-write_paths = []
+# Every handler type root holds is stated, denied or empty (0351, as tree-private): a type left
+# out is inherited from root as root has it (theater's narrow_with_configs). udp: no socket; rpc:
+# no actor may call it
+[[handler]]
+type = "udp"
+allowed_bind_ports = []
+allowed_peers = []
+allowed_multicast_groups = []
+max_sockets = 0
 
+[[handler]]
+type = "rpc"
+callers = []
+
+# the capabilities with a policy, each disallowed but timing (the timer it runs on): a disallowed
+# one is "not granted". Of these, theater bc9ebc9 enforces file_system, http_client, process and
+# runtime (their handlers' set_permissions); store, random and message_server are stated for when it
+# does: no handler reads them yet (0351, a theater gap). No [[handler]] process block beside a
+# disallowed process: theater refuses it ("process is not granted"; host #38's run)
+[permission_policy.file_system]
+type = "disallow"
+
+[permission_policy.store]
+type = "disallow"
+
+[permission_policy.http_client]
+type = "disallow"
+
+[permission_policy.http_framework]
+type = "disallow"
+
+[permission_policy.environment]
+type = "disallow"
+
+[permission_policy.random]
+type = "disallow"
+
+[permission_policy.process]
+type = "disallow"
+
+[permission_policy.message_server]
+type = "disallow"
+
+# podman, loop and terminal have neither a policy nor a config that narrows them, so a child keeps
+# root's; the package doesn't import them. A theater gap
 [permission_policy.runtime]
 type = "disallow"
