@@ -408,7 +408,9 @@ pkgs.testers.runNixOSTest {
     };
     # python3 with PyNaCl: fieldCheck signs its event in the VM (the driver stays stock)
     environment.systemPackages = [ pkgs.netcat-openbsd (pkgs.python3.withPackages (p: [ p.pynacl ])) rootClient pkgs.openssl ];
-    virtualisation.memorySize = 1024;
+    # 2 GiB: with the tree (0350) root starts seven children before field-node, and at 1 GiB
+    # field-node's init never returned (two actor.inits "spinning or thrashing", run 49050667013)
+    virtualisation.memorySize = 2048;
     # field's node keeps a blob only with 1 GiB free (server.wisp MIN-FREE); the default disk is 1 GiB
     virtualisation.diskSize = 3072;
     # the gate's port, open here for the client; server2's own config keeps it closed until colin opens it
