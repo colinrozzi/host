@@ -1,4 +1,4 @@
-# server2's tree (experiment 0350): tree-view.wasm from colinrozzi/tree-view's release v0.1.1. It
+# server2's tree (experiment 0350): tree-view.wasm from colinrozzi/tree-view's release v0.1.2. It
 # serves the tree's page, the files it loads and its trust root, behind colin's login at the front,
 # at /personal/tree (the front's longest prefix; /personal itself stays the private viewer's). The
 # page reads its events from the private viewer's stream on the same origin (/personal/live), so
@@ -15,7 +15,7 @@
 #               runner.server3, github, actions, checks. A key colin's phone adds or retires there
 #               needs this list moved too, or the tree shows that name as "claims"
 name = "tree-private"
-version = "0.1.1"
+version = "0.1.2"
 package = "@PACKAGE@"
 initial_state = "start package-start.wisp\narg listen 127.0.0.1:8097\narg base /personal\narg trust 12\narg trust-1 registrar 37af9c74147c979cd3d3f19de9c2fcade4a531c5e51f88a51e5caeec49d59a68\narg trust-2 registrar 0ed5b6846dc097541f11b86dab670eb1a64c44b54b87c9429df28e5fc6bb9337\narg trust-3 pinned colin 20404deff1492b4c8c67c837f84c3d77f7d53409b7c9e66bc83da098f8f434f0\narg trust-4 pinned colin 574c3511fa2a40c6fd859723ba1caeb1668e414ef7718cb1577400aff8155f2d\narg trust-5 pinned tova 1908c021edbb19d46c8474cac5cd50731a097a822628c26345491b70ec514082\narg trust-6 pinned prs ba6307efdae051f9e80ed84cb84e97660a20f4a36e0a0b8ee2567028a43df4b6\narg trust-7 pinned runner.desktop 5e1f0edbf0a5864c811b6fe1327f03685e3c2e8a0da1e4b4ddf61b4c0f2e8744\narg trust-8 pinned runner.desktop 7bb96d5abcbedcef700634bb0dd3375e53c262c3fca4b9fe03a078f333fbfff4\narg trust-9 pinned runner.server3 414b4541a43c251009e8ddc528aa428919e0d4cf54afceea1037a03c528bcc2b\narg trust-10 pinned github 015406a7614d70d94c27f1cc010fb3a70fa00e13d1d34b55c88cd2496719fdab\narg trust-11 pinned actions 739d508442bb8ba2564da36d5d30207e4a2ac21e73cb0800ff14b91989688376\narg trust-12 pinned checks a2380bfe0275e4c720f447538253ca3535274bbc41df221e9320a3d71d632b79"
 

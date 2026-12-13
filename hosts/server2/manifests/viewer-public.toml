@@ -7,7 +7,7 @@
 # /var/lib/host/viewer-public. Every handler type root holds
 # stated, denied or empty (0351).
 name = "viewer-public"
-version = "0.1.0"
+version = "0.1.1"
 package = "@PACKAGE@"
 initial_state = "start package-start.wisp\narg listen 127.0.0.1:8095\narg node 127.0.0.1:7801\narg base /\narg dir var/lib/host/viewer-public/\narg scopes @SCOPES@"
 

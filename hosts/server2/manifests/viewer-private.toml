@@ -7,7 +7,7 @@
 # private. Every handler type root holds
 # stated, denied or empty (0351).
 name = "viewer-private"
-version = "0.1.0"
+version = "0.1.1"
 package = "@PACKAGE@"
 initial_state = "start package-start.wisp\narg listen 127.0.0.1:8096\narg node 127.0.0.1:7802\narg base /personal\narg dir var/lib/host/viewer-private/\narg scopes *"
 
