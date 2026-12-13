@@ -388,6 +388,8 @@ pkgs.testers.runNixOSTest {
   name = "server2";
   nodes.server = { lib, ... }: {
     imports = modules;
+    # each actor's running handler set, in the journal (0351's subtest): theater has no query for it
+    systemd.services.host-theater.environment.RUST_LOG = "info,theater::theater_runtime=debug,theater::actor::runtime=debug";
     users.users.root.openssh.authorizedKeys.keys = lib.mkForce [ ssh-keys.snakeOilPublicKey ];
     users.users.other = { isNormalUser = true; };
     host.rootAllowlist = lib.mkForce "${testKeys}/allowlist";
@@ -522,9 +524,10 @@ pkgs.testers.runNixOSTest {
                 return any(full == "/" or full == KD or KD.startswith(full + "/") or full.startswith(KD + "/") for KD in KDS)
             def bad_paths(m):
                 pol = m.get("permission_policy", {}).get("file_system", {})
+                if pol.get("type") == "disallow": return []
                 out = []
-                for h in m.get("handler", []):
-                    if h.get("type") != "filesystem": continue
+                # no block inherits the spawner's, root's path "/" (0351)
+                for h in [h for h in m.get("handler", []) if h.get("type") == "filesystem"] or [{"path": "/"}]:
                     base = h.get("path", "/")
                     if pol.get("type") == "restrict":
                         for q in pol.get("config", {}).get("allowed_paths", []):
@@ -666,6 +669,62 @@ pkgs.testers.runNixOSTest {
             assert server.succeed(f"{in_theater} stat -c '%U %a' {PS}").strip() == "root 644"
             server.fail(f"{in_theater} setpriv --reuid=900 --regid=900 --clear-groups sh -c 'echo x >> {PS}'")
 
+        with subtest("every child runs root's handler types, and its manifest states each of them (0351, lux)"):
+            import tomllib, re
+            # The running set, from theater's debug log (RUST_LOG above): each spawn's "Processing
+            # SpawnActor command for: NAME", then "Setting up N handlers" and N "Spawning task for
+            # handler: TYPE". Root starts its autostarts one at a time, so a spawn's lines follow it.
+            # theater has no query for an actor's handlers, their configs or its effective
+            # permissions (GetActorManifest returns the manifest as written), so what is checked
+            # below for configs and permissions is the manifest; the running set is checked here
+            running, cur, want_n = {}, None, {}
+            for line in server.succeed("journalctl -u host-theater --no-pager -o cat").splitlines():
+                m = re.search(r"Processing SpawnActor command for: (\S+)", line)
+                if m:
+                    cur = m.group(1) if m.group(1) not in running else None
+                    if cur: running[cur] = []
+                    continue
+                m = re.search(r"Setting up (\d+) handlers", line)
+                if m and cur: want_n[cur] = int(m.group(1))
+                m = re.search(r"Spawning task for handler: (\S+)", line)
+                if m and cur: running[cur].append(m.group(1))
+            CHILDREN = ("field-node", "login", "front", "front-redirect", "viewer-public", "viewer-private", "tree-private")
+            for n in ("root",) + CHILDREN:
+                assert n in running and len(running[n]) == want_n.get(n), f"{n}'s handlers: {running.get(n)} of {want_n.get(n)}"
+            # root's types, as it runs (not its manifest, which names 8: a host-started actor gets
+            # every handler the node registers); a manifest narrows a child's handlers, never drops one
+            ROOT = set(running["root"])
+            assert len(ROOT) == 17, f"root runs {sorted(ROOT)}"
+            for n in CHILDREN:
+                assert set(running[n]) == ROOT, f"{n} runs {sorted(running[n])}, root {sorted(ROOT)}"
+            # each type is stated: a [[handler]] block, or its permission policy. podman, loop and
+            # terminal can be neither denied nor narrowed (no policy; no config that narrows): a theater gap
+            POLICY = {"filesystem": "file_system", "http-client": "http_client", "process": "process", "random": "random",
+                      "message-server": "message_server", "runtime": "runtime", "store": "store", "timer": "timing"}
+            GAP = {"podman", "loop", "terminal"}
+            TEN = ("file_system", "store", "http_client", "http_framework", "environment", "random", "process", "message_server", "runtime", "timing")
+            # what each child uses (its package's template); every other policy is disallowed, but timing,
+            # the timer it runs on. A "block" one is narrowed by its [[handler]] block, its policy inherited
+            USES = {"front": {}, "front-redirect": {}, "tree-private": {},
+                    "viewer-public": {"file_system": "restrict"}, "viewer-private": {"file_system": "restrict"},
+                    "login": {"file_system": "restrict", "random": "block"},
+                    "field-node": {"file_system": "restrict", "runtime": "restrict", "process": "block", "random": "block", "message_server": "block"}}
+            for n in CHILDREN:
+                m = tomllib.loads(server.succeed(f"cat /etc/host/manifests/{n}.toml"))
+                blocks = {h["type"]: h for h in m["handler"]}
+                pp = m.get("permission_policy", {})
+                unstated = {t for t in ROOT if t not in blocks and POLICY.get(t) not in pp}
+                assert unstated == GAP, f"{n} leaves {sorted(unstated - GAP)} to root's grant"
+                for cap in TEN:
+                    if cap == "timing": continue
+                    use = USES[n].get(cap, "disallow")
+                    if use == "block":
+                        assert cap not in pp and [t for t, c in POLICY.items() if c == cap][0] in blocks, f"{n}: {cap}"
+                    else:
+                        assert pp.get(cap, {}).get("type") == use, f"{n}: {cap} is {pp.get(cap)}, not {use}"
+                assert blocks["udp"]["max_sockets"] == 0 and blocks["udp"]["allowed_bind_ports"] == [] and blocks["udp"]["allowed_peers"] == [], f"{n}: {blocks['udp']}"
+                assert blocks["rpc"]["callers"] == [], f"{n}: rpc {blocks['rpc']}"
+
         with subtest("the node's read-only doors serve only theirs and admit nothing (0348, lux)"):
             import json
             marks = json.loads(server.succeed("python3 ${webEvents}").strip())
@@ -751,20 +810,13 @@ pkgs.testers.runNixOSTest {
             for n, listen, door in (("viewer-public", "127.0.0.1:8095", "127.0.0.1:7801"), ("viewer-private", "127.0.0.1:8096", "127.0.0.1:7802")):
                 tcp = block(ms[n], "tcp")
                 assert tcp["allowed_listen"] == [listen] and tcp["allowed_connect"] == [door], f"{n}: {tcp}"
-                assert block(ms[n], "keys")["keys"] == [] and block(ms[n], "process")["allowed_programs"] == [], n
-                assert ms[n]["permission_policy"]["runtime"]["type"] == "disallow", n
-            # the tree (0350): its own listen address, no connect, no filesystem, no key, nothing to run
+                assert block(ms[n], "keys")["keys"] == [], n
+            # the tree (0350): its own listen address, no connect, no key; the rest of every child's
+            # grant (no filesystem, nothing to run, udp, rpc, the policies) is checked with its running
+            # handlers (0351's subtest)
             tcp = block(ms["tree-private"], "tcp")
             assert tcp["allowed_listen"] == ["127.0.0.1:8097"] and tcp["allowed_connect"] == [], f"tree-private: {tcp}"
-            # every type root holds stated, denied or empty (lux)
-            pp = ms["tree-private"]["permission_policy"]
-            for cap in ("file_system", "store", "http_client", "http_framework", "environment", "random", "process", "message_server", "runtime"):
-                assert pp[cap]["type"] == "disallow", f"tree-private: {cap} is {pp.get(cap)}"
-            udp = block(ms["tree-private"], "udp")
-            assert udp["max_sockets"] == 0 and udp["allowed_peers"] == [] and udp["allowed_bind_ports"] == [], f"tree-private: {udp}"
-            assert block(ms["tree-private"], "rpc")["callers"] == [], "tree-private: rpc callers"
             assert block(ms["tree-private"], "keys")["keys"] == []
-            assert ms["tree-private"]["permission_policy"]["runtime"]["type"] == "disallow"
             # none of them takes a message from any actor (lux)
             for n in ms:
                 assert block(ms[n], "message-server")["senders"] == [], f"{n}: {block(ms[n], 'message-server')}"

@@ -51,7 +51,16 @@ root.wasm and its manifest.toml in /etc/host/root, and runs it with
   the wasm or the manifest changed.
 - **Child manifests** go in /etc/host/manifests, root's and read-only to the
   host user; each states every grant it gets (root's README). Root refuses one
-  without a runtime policy or a tcp `allowed_listen`.
+  without a runtime policy or a tcp `allowed_listen`. A child runs every handler
+  type root runs (17 at theater bc9ebc9), and a type its manifest leaves out keeps
+  root's grant, so each manifest states all of them, denied or narrowed (0351):
+  the ten permission policies (disallowed unless used; timing left for the timer),
+  udp with no socket, rpc with no caller. Of the policies, theater enforces only
+  file_system, http_client, process and runtime yet; store, random and
+  message_server are stated but no handler reads them, and podman, loop and
+  terminal can't be narrowed at all (theater gaps). The VM test reads each
+  child's running handler set from theater's debug log, since theater has no
+  query for an actor's handlers or effective permissions.
 - **A service's read-only files** (`host.services.NAME.readOnly`, e.g. the
   gate's gate-keys) live root-owned in /etc/host/readonly/NAME and are
   bind-mounted read-only at /var/lib/host/NAME/FILE in host-theater's

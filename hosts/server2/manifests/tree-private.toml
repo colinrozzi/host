@@ -60,7 +60,9 @@ type = "rpc"
 callers = []
 
 # the capabilities with a policy, each disallowed but the timer it runs on: a disallowed one is
-# "not granted" (theater-handler-filesystem's check, and the like)
+# "not granted" (theater-handler-filesystem's check, and the like). Of these, theater bc9ebc9
+# enforces file_system, http_client, process and runtime (their handlers' set_permissions); store,
+# random and message_server are stated for when it does: no handler reads them yet (0351, a theater gap)
 [permission_policy.file_system]
 type = "disallow"
 
