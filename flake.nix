@@ -18,10 +18,10 @@
     # the one that repo builds and releases (nix build github:colinrozzi/root/<rev>#root-wasm)
     # 0.6.0 (0354): `deploy NAME SHA256|manifest`, the deploy:NAME right, list's package=, and the
     # deployer's grants held (http-client to github.com, 7900, its key, /var/lib/host/deployer)
-    root.url = "github:colinrozzi/root/6e05f412553d361530f0ea5dabcc945984f6fde6";
+    root.url = "github:colinrozzi/root/v0.6.0";
     # the deployer (colinrozzi/deployer, 0354): ships each green main of a followed repo onto its
     # child through root's deploy; pinned in flake.lock like root, updated only by a host PR
-    deployer.url = "github:colinrozzi/deployer/03a8f61a696a100c8be9ad83e4809bcf03a77acc";
+    deployer.url = "github:colinrozzi/deployer/a2e62663e029c813ce6b170002e3149ab5aa3bfd";
   };
 
   outputs = { self, nixpkgs, disko, theater, root, deployer, ... }:
@@ -50,16 +50,19 @@
       fieldNode = pkgs.fetchurl {
         url = "https://github.com/colinrozzi/field-node/releases/download/v0.2.2/field-node.wasm";
         sha256 = "58ce3c52137c74c47b9385c27923858d4bfb21dd75cd8f1e777f78744fc6df8a"; };
-      # the front (0348): colinrozzi/front's release v0.1.1, front.wasm (the front on :443 and the
+      # the front (0348): colinrozzi/front's release v0.1.2, front.wasm (the front on :443 and the
       # redirect on :80) and login.wasm (colin's login), each bundled against its manifest template,
-      # by their published sha256s (nix build github:colinrozzi/front/v0.1.1 rebuilds the same bytes).
+      # by their published sha256s (nix build github:colinrozzi/front/v0.1.2 rebuilds the same bytes).
       # v0.1.1 (0349, 0350): the login's after-login, and /logout only on a same-origin POST, which
-      # also clears the site's storage; front.wasm is the same bytes as v0.1.0's
+      # also clears the site's storage. v0.1.2 (0354, front #9): one strict CSP on every response,
+      # a service's own dropped; Set-Cookie and Clear-Site-Data only on routes that name them (the
+      # login's, front.toml), so a service that ships on merge can't touch colin's cookies (lux);
+      # login.wasm is the same bytes as v0.1.1's
       frontWasm = pkgs.fetchurl {
-        url = "https://github.com/colinrozzi/front/releases/download/v0.1.1/front.wasm";
-        sha256 = "d197b9c2f868f6fcb9de23a2fba658ea2c80b0edd5419729733f2a68bdf00439"; };
+        url = "https://github.com/colinrozzi/front/releases/download/v0.1.2/front.wasm";
+        sha256 = "4c41ee0ba79901a718d7db8b219092998038ee0cbc22a3c2c33b9a1f5ea37cd0"; };
       loginWasm = pkgs.fetchurl {
-        url = "https://github.com/colinrozzi/front/releases/download/v0.1.1/login.wasm";
+        url = "https://github.com/colinrozzi/front/releases/download/v0.1.2/login.wasm";
         sha256 = "d6a648f5dd1db209ffc7e46ccc65214c964478ab4e730a285b4649a36837c3d7"; };
       # the field viewer (0348): colinrozzi/field-view's release v0.1.3, run twice (public, private):
       # stream v1, responsive on a big field, the snapshot kept across restarts, pull (STREAM.md 2.6),
