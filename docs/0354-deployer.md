@@ -272,7 +272,7 @@ child on the host's pin, or flood root's log. It can't deploy to an unfollowed c
 manifest. With root holding its grants until 0310, root can make https requests to github.com and use
 the `deployer-root` key itself.
 
-**Theater gaps, to close before the deployer goes live** (lux: for 0353's list, not after):
+**Theater gaps, to close before the deployer goes live** (lux: before, not after; experiment 0355):
 - **http-client checks `allowed_hosts` only on the request's own URL.** Its reqwest client follows
   redirects with reqwest's default policy (up to 10, to any host; theater-handler-http-client
   `HttpClientHandler::new`, main 2026-12-13), so `["github.com"]` really means github.com and
@@ -309,7 +309,7 @@ host-theater restart the child is back on its last good build.
    pinned theater): coalescing, one at a time, rollback on a start failure and on a death within
    settle, bad never redeployed, no downgrade to a build it moved off, held after a failed rollback,
    restore after restart.
-4. **theater (0353's list): http-client** redirect policy (allowed_hosts on every hop), body cap,
+4. **theater (experiment 0355): http-client** redirect policy (allowed_hosts on every hop), body cap,
    timeout. A small theater PR for colin.
 5. **front: its own strict CSP** on every response, replacing the upstream's.
 6. **host:** `follow` (viewer-private, tree-private), the deployer service and manifest, root v0.6.0
