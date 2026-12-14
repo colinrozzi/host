@@ -275,3 +275,27 @@ the viewers and the node's doors are loopback only.
 
 To end every session, raise the front's `not-before` arg in front.toml, or delete
 front-session.key and repeat steps 1 and 2.
+
+## The deployer (0354): merge to main ships
+
+docs/0354-deployer.md is the design (lux's review, colin's go). In short: a followed repo's CI
+publishes each green build of main to its `main-builds` release, and the deployer
+(colinrozzi/deployer, a flake input like root) puts it on the child within about a minute, through
+root's `deploy NAME SHA256`. Root hashes the bytes itself and starts the child from its manifest
+here, so code ships on merge while grants, ports, keys and args still change only by host PR.
+
+- **What it follows:** `host.services.NAME.follow = { repo; asset; }`. On server2: viewer-private
+  (field-view) and tree-private (tree-view). viewer-public waits for its own origin; front, login and
+  field-node stay on host PRs (lux 0cd973e5). The module writes the deployer's `follow` lines and its
+  `deploy:NAME` rights on root's allowlist from the same list, and refuses a `follow` on the deployer.
+- **Its key:** made on its first start; its public half is in /var/lib/host/deployer/root-key.pub.
+  Copy that line into hosts/server2/deployer-root.pub by a host PR; until then root has no line for
+  it and it deploys nothing.
+- **What it does on failure:** a child whose start fails or that dies within 5 min goes back to its
+  last good build (or the pin here), and that build is never deployed again; fix forward. It doesn't
+  see a loop that never dies, or a death after 5 min.
+- **Seeing it:** root's log (`root logs`) has every deploy with its reason; `root list` says which
+  bytes each child runs (`package=`).
+- **Stopping it:** `root stop NAME` keeps a child stopped (root refuses a deploy on a sha to it);
+  removing a `follow` here stops the deployer feeding that child.
+- **Updating it:** move its flake input, as root's, by host PR. It never follows itself.

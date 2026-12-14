@@ -16,10 +16,15 @@
     # the root actor (colinrozzi/root, 0297), at release v0.5.1 (0348: the web node's grants; 0350: the tree's 127.0.0.1:8097) (the 0307 and 0308 grants: colin, 12-07 21:04, root holds the ports; autostart; client 0.3.0 verifies by CA + name, 0325): pinned in flake.lock (rev and narHash),
     # with its own lock, so the wasm is
     # the one that repo builds and releases (nix build github:colinrozzi/root/<rev>#root-wasm)
-    root.url = "github:colinrozzi/root/v0.5.1";
+    # 0.6.0 (0354): `deploy NAME SHA256|manifest`, the deploy:NAME right, list's package=, and the
+    # deployer's grants held (http-client to github.com, 7900, its key, /var/lib/host/deployer)
+    root.url = "github:colinrozzi/root/6e05f412553d361530f0ea5dabcc945984f6fde6";
+    # the deployer (colinrozzi/deployer, 0354): ships each green main of a followed repo onto its
+    # child through root's deploy; pinned in flake.lock like root, updated only by a host PR
+    deployer.url = "github:colinrozzi/deployer/03a8f61a696a100c8be9ad83e4809bcf03a77acc";
   };
 
-  outputs = { self, nixpkgs, disko, theater, root, ... }:
+  outputs = { self, nixpkgs, disko, theater, root, deployer, ... }:
     let
       system = "x86_64-linux";
       pkgs = import nixpkgs { inherit system; };
@@ -27,6 +32,7 @@
       rootWasm = root.packages.${system}.root-wasm;
       # the client (`root`): bin/deploy's status check, and the VM test's
       rootClient = root.packages.${system}.client;
+      deployerWasm = deployer.packages.${system}.deployer-wasm;
       # the field node (0343): colinrozzi/field-node, one package whose entry actor starts the node,
       # its peer and its gate as its children (in place of field's three packages, 0307 and 0308),
       # downloaded by its published sha256 (the release workflow builds it reproducibly; anyone can
@@ -100,10 +106,22 @@
           substitute."@HOST@" = config.host.acmeDomain; };
         host.services.viewer-public = { package = fieldViewer; manifest = ./hosts/server2/manifests/viewer-public.toml;
           substitute."@SCOPES@" = publicScopes; };
-        host.services.viewer-private = { package = fieldViewer; manifest = ./hosts/server2/manifests/viewer-private.toml; };
+        # followed by the deployer (0354): each green build of field-view's main, within a minute of
+        # the merge; its manifest, and so every grant, still only from here
+        host.services.viewer-private = { package = fieldViewer; manifest = ./hosts/server2/manifests/viewer-private.toml;
+          follow = { repo = "colinrozzi/field-view"; asset = "field-viewer.wasm"; }; };
         # the tree (0350) at /personal/tree, behind the login: its page reads the private viewer's
         # stream on the same origin; its trust root is in its manifest
-        host.services.tree-private = { package = treeView; manifest = ./hosts/server2/manifests/tree-private.toml; };
+        host.services.tree-private = { package = treeView; manifest = ./hosts/server2/manifests/tree-private.toml;
+          follow = { repo = "colinrozzi/tree-view"; asset = "tree-view.wasm"; }; };
+        # the deployer (0354, docs/0354-deployer.md): follows the services with `follow` above, and
+        # nothing else (viewer-public waits for its own origin; front, login and field-node stay on
+        # host PRs; lux 0cd973e5). Its key's public half, once it has made it (its root-key.pub), goes
+        # in hosts/server2/deployer-root.pub; until then root has no line for it and refuses it
+        host.services.deployer = { package = "${deployerWasm}/deployer.wasm"; manifest = ./hosts/server2/manifests/deployer.toml;
+          substitute = { "@HOST@" = config.host.acmeDomain; "@HOST_NAME@" = config.networking.hostName; }; };
+        host.deployer.key = if builtins.pathExists ./hosts/server2/deployer-root.pub
+          then builtins.head (lines ./hosts/server2/deployer-root.pub) else null;
         # lego answers HTTP-01 on loopback; the front's redirect holds :80 and proxies challenges to it
         host.acmeListenHTTP = "127.0.0.1:8402";
         # the front binds 443 and 80, so host-theater holds CAP_NET_BIND_SERVICE (and nothing more)
@@ -113,7 +131,8 @@
         # spawns at once hung both inits under theater 82a4106 on one CPU (host #32's VM test, 12-11);
         # theater #288 fixed that (edb7ad4d), so the order is no longer needed for that, only kept
         # for a boot that runs the same way each time. field-peer and field-gate are gone since 0343
-        host.rootAutostart = "login,front,front-redirect,viewer-public,viewer-private,tree-private,field-node";
+        # the deployer last (0354): at its first tick it puts back each followed child's last good
+        host.rootAutostart = "login,front,front-redirect,viewer-public,viewer-private,tree-private,field-node,deployer";
         # 7443 the gate; 443 the front (colin's OK, 12-11); 80 is open for ACME already (host.nix)
         networking.firewall.allowedTCPPorts = [ 7443 443 ];
       };
@@ -132,7 +151,7 @@
 
       packages.${system} = { theater = theaterPkg; root = rootWasm; root-client = rootClient;
                              field-node = fieldNode; front = frontWasm; login = loginWasm;
-                             field-viewer = fieldViewer; };
+                             field-viewer = fieldViewer; deployer = deployerWasm; };
 
       # the root actor's own test (test.sh under theater) is in colinrozzi/root's CI; here the VM test
       checks.${system}.server2 = import ./tests/server2.nix {

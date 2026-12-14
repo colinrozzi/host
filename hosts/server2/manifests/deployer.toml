@@ -1,0 +1,121 @@
+# server2's deployer (experiment 0354, docs/0354-deployer.md): colinrozzi/deployer's deployer.wasm.
+# For each child it follows (the `follow` lines, written by modules/host.nix from
+# host.services.NAME.follow, reviewed here), it reads the repo's main-builds/latest on github.com,
+# fetches a new build into /var/lib/host/deployer/packages, checks its sha256, and asks root,
+# over root's way in (127.0.0.1:7900, TLS verified for @HOST@) with its own key, to `deploy` it.
+# Root hashes the file itself and starts the child from that child's manifest here: only the bytes
+# come from the deployer, never a grant. It rolls a child back when its start fails or it dies
+# within settle_s, never takes a build back from latest that it moved off, and holds a child whose
+# rollback fails. It listens nowhere, runs nothing, starts no actor, and writes only its directory.
+#
+# Its key, deployer-root, is made by the key handler on its first start, which writes the public
+# half to /var/lib/host/deployer/root-key.pub; until that line is in hosts/server2/deployer-root.pub
+# (a host PR), root refuses it and it deploys nothing.
+name = "deployer"
+version = "0.1.0"
+package = "@PACKAGE@"
+initial_state = """
+root=127.0.0.1:7900
+root_name=@HOST@
+host=@HOST_NAME@
+key=deployer-root
+as=deployer
+dir=/var/lib/host/deployer
+poll_s=60
+settle_s=300
+@FOLLOWS@
+"""
+
+[[handler]]
+type = "self"
+
+# its loop: a tick every 10 s (a deploy's watch), github every poll_s
+[[handler]]
+type = "timer"
+
+# root's way in only, and no listener. It connects plain and upgrades to TLS itself, verified by
+# the public CAs (root serves acme's certificate) for @HOST@, so it can dial loopback; it signs over
+# the certificate's sha256, as every client of root does
+[[handler]]
+type = "tcp"
+allowed_listen = []
+allowed_connect = ["127.0.0.1:7900"]
+
+[handler.client_tls]
+enabled = true
+skip_verify = false
+auto_handshake = false
+
+# releases on github.com; downloads redirect to release-assets.githubusercontent.com. Theater's
+# http-client checks allowed_hosts only on a request's own URL and has no body cap or timeout yet
+# (experiment 0355, before this goes live): the sha256 on latest is what integrity rests on
+[[handler]]
+type = "http-client"
+allowed_hosts = ["github.com", "release-assets.githubusercontent.com"]
+
+# its own key, which signs only root's challenges
+[[handler]]
+type = "keys"
+keys = ["deployer-root"]
+
+[[handler]]
+type = "filesystem"
+path = "/"
+
+# no messages, from any actor, and no lifecycle (lux)
+[[handler]]
+type = "message-server"
+senders = []
+
+[[handler]]
+type = "lifecycle"
+
+# Every handler type root holds is stated, denied or empty (0351): a type left out is inherited
+# from root as root has it. udp: no socket; rpc: no actor may call it
+[[handler]]
+type = "udp"
+allowed_bind_ports = []
+allowed_peers = []
+allowed_multicast_groups = []
+max_sockets = 0
+
+[[handler]]
+type = "rpc"
+callers = []
+
+# the capabilities with a policy: file_system narrowed to its own directory (packages/, its state,
+# root-key.pub); http_client narrowed by its block above; the rest disallowed but timing. Of these,
+# theater bc9ebc9 enforces file_system, http_client, process and runtime; store, random and
+# message_server are stated for when it does (0351, a theater gap)
+[permission_policy.file_system]
+type = "restrict"
+[permission_policy.file_system.config]
+read = true
+write = true
+execute = false
+allowed_paths = ["/var/lib/host/deployer"]
+write_paths = ["/var/lib/host/deployer"]
+
+[permission_policy.store]
+type = "disallow"
+
+[permission_policy.http_framework]
+type = "disallow"
+
+[permission_policy.environment]
+type = "disallow"
+
+[permission_policy.random]
+type = "disallow"
+
+# (no [[handler]] process block beside it: theater refuses a process config with no process granted)
+[permission_policy.process]
+type = "disallow"
+
+[permission_policy.message_server]
+type = "disallow"
+
+# podman, loop and terminal have neither a policy nor a config that narrows them (a theater gap);
+# the package doesn't import them
+[permission_policy.runtime]
+type = "disallow"
