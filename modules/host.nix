@@ -66,6 +66,20 @@ let
   # each service's migrate script (host.services.NAME.migrate), as the host user under the unit's
   # own hardening (never "+": it works in the host user's tree, lux, 0343), with coreutils and
   # findutils on its path
+  # the deployer (0354, docs/0354-deployer.md): the services it follows, by host.services.NAME.follow.
+  # Their `follow` lines fill its manifest's @FOLLOWS@, and their names are its key's only deploy:
+  # rights on root's allowlist, so what it may feed and what root lets it feed are one list
+  followed = lib.filterAttrs (n: v: v.follow != null) cfg.services;
+  followLines = lib.concatStringsSep "\n" (lib.mapAttrsToList (n: v: "follow ${n} ${v.follow.repo} ${v.follow.asset} ${v.follow.store}") followed);
+  deployerLine = "${cfg.deployer.service} ${cfg.deployer.key} read"
+    + lib.concatMapStrings (n: " deploy:${n}") (lib.attrNames followed);
+  allowlist = if cfg.deployer.key == null || followed == { } then cfg.rootAllowlist
+    else pkgs.writeText "allowlist" (builtins.readFile cfg.rootAllowlist + ''
+
+      # the deployer (0354): its key from hosts/<host>/deployer-root.pub, and a deploy: right for each
+      # service with host.services.NAME.follow, nothing more (written by modules/host.nix)
+      ${deployerLine}
+    '');
   migrations = lib.concatLists (lib.mapAttrsToList (svc: v: lib.optional (v.migrate != null)
     "${pkgs.writeShellScript "migrate-${svc}" ''
       PATH=${lib.makeBinPath [ pkgs.coreutils pkgs.findutils ]}
@@ -121,11 +135,26 @@ in
         # bind-mounted read-only from /etc/host/readonly (0345): it reads it and can't change or
         # replace it (its restrict, and the OS)
         readOnly = lib.mkOption { type = lib.types.attrsOf lib.types.path; default = { }; };
+        # the deployer feeds it each green build of this repo's main (0354): { repo = "owner/name";
+        # asset = "name.wasm"; }. Its manifest still comes only from here; only its bytes change
+        follow = lib.mkOption { type = lib.types.nullOr (lib.types.submodule { options = {
+          repo = lib.mkOption { type = lib.types.strMatching "[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"; };
+          asset = lib.mkOption { type = lib.types.strMatching "[A-Za-z0-9_-][A-Za-z0-9_.-]*\\.wasm"; };
+          # the repo's standing release of main builds (its publish workflow's STORE)
+          store = lib.mkOption { type = lib.types.strMatching "[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}"; default = "main-builds"; };
+        }; }); default = null; };
         # a script run as the host user before theater starts, after the readOnly mount points:
         # moving a service's state between layouts (once; it must do nothing the next time)
         migrate = lib.mkOption { type = lib.types.nullOr lib.types.path; default = null; };
       }; });
       default = { };
+    };
+    # the deployer (0354): which service it is (its manifest takes @FOLLOWS@), and its key's public
+    # half (64 hex, from its root-key.pub), or null until a host PR puts it here: root then has no
+    # line for it and refuses it
+    deployer = {
+      service = lib.mkOption { type = lib.types.str; default = "deployer"; };
+      key = lib.mkOption { type = lib.types.nullOr (lib.types.strMatching "[0-9a-f]{64}"); default = null; };
     };
   };
 
@@ -136,6 +165,14 @@ in
         assertion = builtins.match "@[A-Z][A-Z0-9_]*@" k != null && k != "@PACKAGE@";
         message = "host.services.${svc}.substitute.\"${k}\": an @UPPER_CASE@ name other than @PACKAGE@";
       }) (lib.attrNames v.substitute)) cfg.services)
+      # @FOLLOWS@ is the module's, for the deployer's manifest
+      ++ lib.mapAttrsToList (svc: v: { assertion = !(v.substitute ? "@FOLLOWS@");
+           message = "host.services.${svc}.substitute.\"@FOLLOWS@\": the module fills it in (the deployer's follow lines)"; }) cfg.services
+      # the deployer never feeds itself, and there is one to feed the followed services
+      ++ [{ assertion = !(followed ? ${cfg.deployer.service});
+            message = "host.services.${cfg.deployer.service}.follow: the deployer never follows itself (0354)"; }
+          { assertion = followed == { } || cfg.services ? ${cfg.deployer.service};
+            message = "host.services.*.follow needs the deployer, host.services.${cfg.deployer.service}"; }]
       # a readOnly NAME is relative names only, so the mount-point walk has every directory to check
       ++ map (r: {
         assertion = lib.all (c: builtins.match "[A-Za-z0-9_][A-Za-z0-9._-]*" c != null) (lib.splitString "/" r.f)
@@ -151,8 +188,9 @@ in
       environment.etc = { "host/manifests/.keep".text = ""; }
         // lib.mapAttrs' (name: svc: lib.nameValuePair "host/packages/${name}.wasm" { source = svc.package; }) cfg.services
         // lib.mapAttrs' (name: svc: lib.nameValuePair "host/manifests/${name}.toml" {
-             text = lib.replaceStrings ([ "@PACKAGE@" ] ++ lib.attrNames svc.substitute)
-               ([ "/etc/host/packages/${name}.wasm" ] ++ lib.attrValues svc.substitute) (builtins.readFile svc.manifest);
+             text = let sub = svc.substitute // lib.optionalAttrs (name == cfg.deployer.service) { "@FOLLOWS@" = followLines; };
+               in lib.replaceStrings ([ "@PACKAGE@" ] ++ lib.attrNames sub)
+                 ([ "/etc/host/packages/${name}.wasm" ] ++ lib.attrValues sub) (builtins.readFile svc.manifest);
            }) cfg.services
         # services' read-only files (0345): copied, root-owned, so a test may write one in place
         // lib.listToAttrs (map (r: lib.nameValuePair "host/readonly/${r.svc}/${r.f}" {
@@ -184,7 +222,7 @@ in
       in if cfg.rootAutostart == null then text else
         assert lib.length (lib.filter (lib.hasPrefix "autostart=") lines) == 1;
         lib.concatStringsSep "\n" (map (l: if lib.hasPrefix "autostart=" l then "autostart=${cfg.rootAutostart}" else l) lines);
-      environment.etc."host/root/allowlist".source = cfg.rootAllowlist;
+      environment.etc."host/root/allowlist".source = allowlist;
 
       # root's TLS certificate and key, made once, as the host user, in its state dir (the key
       # 0600, never copied anywhere): self-signed, since clients pin the certificate's sha256

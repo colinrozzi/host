@@ -12,14 +12,22 @@
     # 82a4106: #284 (a timed-out send closes the socket), #285, #286 (peer-cert-sha256, 0325)
     # bc9ebc9 (0350): 997b7c1 plus #292, theater-cli's spawn drains the global chain subscription
     # from the start, so root's init (seven children, the tree's included) can't freeze every actor
-    theater.url = "github:colinrozzi/theater/bc9ebc9a62ce8a1668f5f919a4c7b36f1946952c";
+    # 573a4bf (0355, for the deployer, 0354): bc9ebc9 plus #291 (docs) and #293, http-client checks
+    # allowed_hosts on every redirect hop (and refuses https to http), caps a response body (the
+    # grant's max_response_bytes, 10 MiB by default) and ends a request at the grant's timeout (60 s)
+    theater.url = "github:colinrozzi/theater/573a4bff128d6b14997cc2ef702e9b6cb88aee84";
     # the root actor (colinrozzi/root, 0297), at release v0.5.1 (0348: the web node's grants; 0350: the tree's 127.0.0.1:8097) (the 0307 and 0308 grants: colin, 12-07 21:04, root holds the ports; autostart; client 0.3.0 verifies by CA + name, 0325): pinned in flake.lock (rev and narHash),
     # with its own lock, so the wasm is
     # the one that repo builds and releases (nix build github:colinrozzi/root/<rev>#root-wasm)
-    root.url = "github:colinrozzi/root/v0.5.1";
+    # 0.6.0 (0354): `deploy NAME SHA256|manifest`, the deploy:NAME right, list's package=, and the
+    # deployer's grants held (http-client to github.com, 7900, its key, /var/lib/host/deployer)
+    root.url = "github:colinrozzi/root/v0.6.0";
+    # the deployer (colinrozzi/deployer, 0354): ships each green main of a followed repo onto its
+    # child through root's deploy; pinned in flake.lock like root, updated only by a host PR
+    deployer.url = "github:colinrozzi/deployer/ff8659b83d9ca3ecbb0d3da05f1edfcc1734e2a0";
   };
 
-  outputs = { self, nixpkgs, disko, theater, root, ... }:
+  outputs = { self, nixpkgs, disko, theater, root, deployer, ... }:
     let
       system = "x86_64-linux";
       pkgs = import nixpkgs { inherit system; };
@@ -27,6 +35,7 @@
       rootWasm = root.packages.${system}.root-wasm;
       # the client (`root`): bin/deploy's status check, and the VM test's
       rootClient = root.packages.${system}.client;
+      deployerWasm = deployer.packages.${system}.deployer-wasm;
       # the field node (0343): colinrozzi/field-node, one package whose entry actor starts the node,
       # its peer and its gate as its children (in place of field's three packages, 0307 and 0308),
       # downloaded by its published sha256 (the release workflow builds it reproducibly; anyone can
@@ -44,16 +53,19 @@
       fieldNode = pkgs.fetchurl {
         url = "https://github.com/colinrozzi/field-node/releases/download/v0.2.2/field-node.wasm";
         sha256 = "58ce3c52137c74c47b9385c27923858d4bfb21dd75cd8f1e777f78744fc6df8a"; };
-      # the front (0348): colinrozzi/front's release v0.1.1, front.wasm (the front on :443 and the
+      # the front (0348): colinrozzi/front's release v0.1.2, front.wasm (the front on :443 and the
       # redirect on :80) and login.wasm (colin's login), each bundled against its manifest template,
-      # by their published sha256s (nix build github:colinrozzi/front/v0.1.1 rebuilds the same bytes).
+      # by their published sha256s (nix build github:colinrozzi/front/v0.1.2 rebuilds the same bytes).
       # v0.1.1 (0349, 0350): the login's after-login, and /logout only on a same-origin POST, which
-      # also clears the site's storage; front.wasm is the same bytes as v0.1.0's
+      # also clears the site's storage. v0.1.2 (0354, front #9): one strict CSP on every response,
+      # a service's own dropped; Set-Cookie and Clear-Site-Data only on routes that name them (the
+      # login's, front.toml), so a service that ships on merge can't touch colin's cookies (lux);
+      # login.wasm is the same bytes as v0.1.1's
       frontWasm = pkgs.fetchurl {
-        url = "https://github.com/colinrozzi/front/releases/download/v0.1.1/front.wasm";
-        sha256 = "d197b9c2f868f6fcb9de23a2fba658ea2c80b0edd5419729733f2a68bdf00439"; };
+        url = "https://github.com/colinrozzi/front/releases/download/v0.1.2/front.wasm";
+        sha256 = "4c41ee0ba79901a718d7db8b219092998038ee0cbc22a3c2c33b9a1f5ea37cd0"; };
       loginWasm = pkgs.fetchurl {
-        url = "https://github.com/colinrozzi/front/releases/download/v0.1.1/login.wasm";
+        url = "https://github.com/colinrozzi/front/releases/download/v0.1.2/login.wasm";
         sha256 = "d6a648f5dd1db209ffc7e46ccc65214c964478ab4e730a285b4649a36837c3d7"; };
       # the field viewer (0348): colinrozzi/field-view's release v0.1.3, run twice (public, private):
       # stream v1, responsive on a big field, the snapshot kept across restarts, pull (STREAM.md 2.6),
@@ -100,10 +112,23 @@
           substitute."@HOST@" = config.host.acmeDomain; };
         host.services.viewer-public = { package = fieldViewer; manifest = ./hosts/server2/manifests/viewer-public.toml;
           substitute."@SCOPES@" = publicScopes; };
-        host.services.viewer-private = { package = fieldViewer; manifest = ./hosts/server2/manifests/viewer-private.toml; };
+        # followed by the deployer (0354): each green build of field-view's main, within a minute of
+        # the merge; its manifest, and so every grant, still only from here
+        host.services.viewer-private = { package = fieldViewer; manifest = ./hosts/server2/manifests/viewer-private.toml;
+          # field-view's store is main-builds-2: its first was made immutable, whose tag can't be reused
+          follow = { repo = "colinrozzi/field-view"; asset = "field-viewer.wasm"; store = "main-builds-2"; }; };
         # the tree (0350) at /personal/tree, behind the login: its page reads the private viewer's
         # stream on the same origin; its trust root is in its manifest
-        host.services.tree-private = { package = treeView; manifest = ./hosts/server2/manifests/tree-private.toml; };
+        host.services.tree-private = { package = treeView; manifest = ./hosts/server2/manifests/tree-private.toml;
+          follow = { repo = "colinrozzi/tree-view"; asset = "tree-view.wasm"; }; };
+        # the deployer (0354, docs/0354-deployer.md): follows the services with `follow` above, and
+        # nothing else (viewer-public waits for its own origin; front, login and field-node stay on
+        # host PRs; lux 0cd973e5). Its key's public half, once it has made it (its root-key.pub), goes
+        # in hosts/server2/deployer-root.pub; until then root has no line for it and refuses it
+        host.services.deployer = { package = "${deployerWasm}/deployer.wasm"; manifest = ./hosts/server2/manifests/deployer.toml;
+          substitute = { "@HOST@" = config.host.acmeDomain; "@HOST_NAME@" = config.networking.hostName; }; };
+        host.deployer.key = if builtins.pathExists ./hosts/server2/deployer-root.pub
+          then builtins.head (lines ./hosts/server2/deployer-root.pub) else null;
         # lego answers HTTP-01 on loopback; the front's redirect holds :80 and proxies challenges to it
         host.acmeListenHTTP = "127.0.0.1:8402";
         # the front binds 443 and 80, so host-theater holds CAP_NET_BIND_SERVICE (and nothing more)
@@ -113,7 +138,8 @@
         # spawns at once hung both inits under theater 82a4106 on one CPU (host #32's VM test, 12-11);
         # theater #288 fixed that (edb7ad4d), so the order is no longer needed for that, only kept
         # for a boot that runs the same way each time. field-peer and field-gate are gone since 0343
-        host.rootAutostart = "login,front,front-redirect,viewer-public,viewer-private,tree-private,field-node";
+        # the deployer last (0354): at its first tick it puts back each followed child's last good
+        host.rootAutostart = "login,front,front-redirect,viewer-public,viewer-private,tree-private,field-node,deployer";
         # 7443 the gate; 443 the front (colin's OK, 12-11); 80 is open for ACME already (host.nix)
         networking.firewall.allowedTCPPorts = [ 7443 443 ];
       };
@@ -132,7 +158,7 @@
 
       packages.${system} = { theater = theaterPkg; root = rootWasm; root-client = rootClient;
                              field-node = fieldNode; front = frontWasm; login = loginWasm;
-                             field-viewer = fieldViewer; };
+                             field-viewer = fieldViewer; deployer = deployerWasm; };
 
       # the root actor's own test (test.sh under theater) is in colinrozzi/root's CI; here the VM test
       checks.${system}.server2 = import ./tests/server2.nix {

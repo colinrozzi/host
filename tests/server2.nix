@@ -27,6 +27,11 @@
 #     challenges reach lego's loopback port; each viewer's manifest names only its door, and a probe
 #     with the public viewer's tcp block reaches nothing else; the front's listener answers others
 #     while a silent client waits out its 10 s deadline, and a 17th connection from one source gets 503
+#   - the deployer (0354): its manifest's grants and follow lines (the followed services, never
+#     itself), its line on root's allowlist (its key, read, a deploy: right per followed service),
+#     its key made and root-key.pub written, root's way in reached through the lo fence (its TLS
+#     check stops at the VM's placeholder certificate), and a try a minute at most. Deploys,
+#     rollback and the rest are tested in colinrozzi/deployer's CI, with root 0.6.0
 { pkgs, modules, hasRoot, rootClient }:
 let
   ssh-keys = import "${pkgs.path}/nixos/tests/ssh-keys.nix" pkgs;
@@ -393,6 +398,9 @@ pkgs.testers.runNixOSTest {
     users.users.root.openssh.authorizedKeys.keys = lib.mkForce [ ssh-keys.snakeOilPublicKey ];
     users.users.other = { isNormalUser = true; };
     host.rootAllowlist = lib.mkForce "${testKeys}/allowlist";
+    # the deployer's key (0354): one it doesn't hold (RFC 8032's first test key), so its line is
+    # written and root refuses it; the deploy itself is tested in colinrozzi/deployer's CI
+    host.deployer.key = lib.mkForce "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a";
     # the fence probes, each in a part's place (same root, same restrict text as the entry gives the
     # node and the peer); started by name
     host.services.probe-node = { package = "${probePackage}/probe.wasm"; manifest = probeManifest "probe-node" "field-node/node" "field-node/peer"; };
@@ -688,7 +696,7 @@ pkgs.testers.runNixOSTest {
                 if m and cur: want_n[cur] = int(m.group(1))
                 m = re.search(r"Spawning task for handler: (\S+)", line)
                 if m and cur: running[cur].append(m.group(1))
-            CHILDREN = ("field-node", "login", "front", "front-redirect", "viewer-public", "viewer-private", "tree-private")
+            CHILDREN = ("field-node", "login", "front", "front-redirect", "viewer-public", "viewer-private", "tree-private", "deployer")
             for n in ("root",) + CHILDREN:
                 assert n in running and len(running[n]) == want_n.get(n), f"{n}'s handlers: {running.get(n)} of {want_n.get(n)}"
             # root's types, as it runs (not its manifest, which names 8: a host-started actor gets
@@ -708,7 +716,8 @@ pkgs.testers.runNixOSTest {
             USES = {"front": {}, "front-redirect": {}, "tree-private": {},
                     "viewer-public": {"file_system": "restrict"}, "viewer-private": {"file_system": "restrict"},
                     "login": {"file_system": "restrict", "random": "block"},
-                    "field-node": {"file_system": "restrict", "runtime": "restrict", "process": "block", "random": "block", "message_server": "block"}}
+                    "field-node": {"file_system": "restrict", "runtime": "restrict", "process": "block", "random": "block", "message_server": "block"},
+                    "deployer": {"file_system": "restrict", "http_client": "block"}}
             for n in CHILDREN:
                 m = tomllib.loads(server.succeed(f"cat /etc/host/manifests/{n}.toml"))
                 blocks = {h["type"]: h for h in m["handler"]}
@@ -724,6 +733,33 @@ pkgs.testers.runNixOSTest {
                         assert pp.get(cap, {}).get("type") == use, f"{n}: {cap} is {pp.get(cap)}, not {use}"
                 assert blocks["udp"]["max_sockets"] == 0 and blocks["udp"]["allowed_bind_ports"] == [] and blocks["udp"]["allowed_peers"] == [], f"{n}: {blocks['udp']}"
                 assert blocks["rpc"]["callers"] == [], f"{n}: rpc {blocks['rpc']}"
+
+        with subtest("the deployer: its grants, its key, its line on root's allowlist, root's way in (0354)"):
+            import tomllib
+            m = tomllib.loads(server.succeed("cat /etc/host/manifests/deployer.toml"))
+            blocks = {h["type"]: h for h in m["handler"]}
+            assert blocks["tcp"]["allowed_listen"] == [] and blocks["tcp"]["allowed_connect"] == ["127.0.0.1:7900"], blocks["tcp"]
+            assert blocks["tcp"]["client_tls"] == {"enabled": True, "skip_verify": False, "auto_handshake": False}, blocks["tcp"]
+            assert blocks["http-client"]["allowed_hosts"] == ["github.com", "release-assets.githubusercontent.com"], blocks["http-client"]
+            assert blocks["keys"]["keys"] == ["deployer-root"] and blocks["message-server"]["senders"] == []
+            fs = m["permission_policy"]["file_system"]["config"]
+            assert fs["allowed_paths"] == fs["write_paths"] == ["/var/lib/host/deployer"], fs
+            # it follows exactly the services with host.services.NAME.follow, and never itself
+            follows = sorted(l for l in m["initial_state"].splitlines() if l.startswith("follow "))
+            assert follows == ["follow tree-private colinrozzi/tree-view tree-view.wasm main-builds",
+                               "follow viewer-private colinrozzi/field-view field-viewer.wasm main-builds-2"], follows
+            # root's allowlist: its key, read, and a deploy: right for each of those, nothing more
+            line = [l for l in server.succeed("cat /etc/host/root/allowlist").splitlines() if l.startswith("deployer ")]
+            assert line == ["deployer d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a read deploy:tree-private deploy:viewer-private"], line
+            # its key made on its first start, the public half written for a host PR
+            server.wait_until_succeeds("grep -qE '^[0-9a-f]{64}$' /var/lib/host/deployer/root-key.pub", timeout=60)
+            server.succeed("test -d /var/lib/host/deployer/packages")
+            # it reaches root's way in through the lo fence (as the host user); the VM's placeholder
+            # certificate isn't a public CA's, so its TLS check stops it there, as it should
+            server.wait_until_succeeds("journalctl -u host-theater --no-pager -o cat | grep -q 'deployer: root not reachable yet: tls'", timeout=90)
+            # and it retries once a minute, under root's 5 failed auths a minute from one address
+            ts = [float(l.split()[0]) for l in server.succeed("journalctl -u host-theater --no-pager -o short-unix | grep 'deployer: root not reachable yet'").splitlines()]
+            assert all(b - a > 50 for a, b in zip(ts, ts[1:])), f"the deployer tried root at {ts}"
 
         with subtest("the node's read-only doors serve only theirs and admit nothing (0348, lux)"):
             import json
