@@ -284,8 +284,10 @@ publishes each green build of main to its `main-builds` release, and the deploye
 root's `deploy NAME SHA256`. Root hashes the bytes itself and starts the child from its manifest
 here, so code ships on merge while grants, ports, keys and args still change only by host PR.
 
-- **What it follows:** `host.services.NAME.follow = { repo; asset; }`. On server2: viewer-private
-  (field-view) and tree-private (tree-view). viewer-public waits for its own origin; front, login and
+- **What it follows:** `host.services.NAME.follow = { repo; asset; store ? "main-builds"; }`, store
+  being the repo's standing release of main builds. On server2: viewer-private (field-view, store
+  main-builds-2: its first main-builds was made immutable, and that tag can't be reused) and
+  tree-private (tree-view). viewer-public waits for its own origin; front, login and
   field-node stay on host PRs (lux 0cd973e5). The module writes the deployer's `follow` lines and its
   `deploy:NAME` rights on root's allowlist from the same list, and refuses a `follow` on the deployer.
 - **Its key:** made on its first start; its public half is in /var/lib/host/deployer/root-key.pub.

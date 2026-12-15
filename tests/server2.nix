@@ -746,8 +746,8 @@ pkgs.testers.runNixOSTest {
             assert fs["allowed_paths"] == fs["write_paths"] == ["/var/lib/host/deployer"], fs
             # it follows exactly the services with host.services.NAME.follow, and never itself
             follows = sorted(l for l in m["initial_state"].splitlines() if l.startswith("follow "))
-            assert follows == ["follow tree-private colinrozzi/tree-view tree-view.wasm",
-                               "follow viewer-private colinrozzi/field-view field-viewer.wasm"], follows
+            assert follows == ["follow tree-private colinrozzi/tree-view tree-view.wasm main-builds",
+                               "follow viewer-private colinrozzi/field-view field-viewer.wasm main-builds-2"], follows
             # root's allowlist: its key, read, and a deploy: right for each of those, nothing more
             line = [l for l in server.succeed("cat /etc/host/root/allowlist").splitlines() if l.startswith("deployer ")]
             assert line == ["deployer d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a read deploy:tree-private deploy:viewer-private"], line

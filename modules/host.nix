@@ -70,7 +70,7 @@ let
   # Their `follow` lines fill its manifest's @FOLLOWS@, and their names are its key's only deploy:
   # rights on root's allowlist, so what it may feed and what root lets it feed are one list
   followed = lib.filterAttrs (n: v: v.follow != null) cfg.services;
-  followLines = lib.concatStringsSep "\n" (lib.mapAttrsToList (n: v: "follow ${n} ${v.follow.repo} ${v.follow.asset}") followed);
+  followLines = lib.concatStringsSep "\n" (lib.mapAttrsToList (n: v: "follow ${n} ${v.follow.repo} ${v.follow.asset} ${v.follow.store}") followed);
   deployerLine = "${cfg.deployer.service} ${cfg.deployer.key} read"
     + lib.concatMapStrings (n: " deploy:${n}") (lib.attrNames followed);
   allowlist = if cfg.deployer.key == null || followed == { } then cfg.rootAllowlist
@@ -140,6 +140,8 @@ in
         follow = lib.mkOption { type = lib.types.nullOr (lib.types.submodule { options = {
           repo = lib.mkOption { type = lib.types.strMatching "[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"; };
           asset = lib.mkOption { type = lib.types.strMatching "[A-Za-z0-9_-][A-Za-z0-9_.-]*\\.wasm"; };
+          # the repo's standing release of main builds (its publish workflow's STORE)
+          store = lib.mkOption { type = lib.types.strMatching "[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}"; default = "main-builds"; };
         }; }); default = null; };
         # a script run as the host user before theater starts, after the readOnly mount points:
         # moving a service's state between layouts (once; it must do nothing the next time)

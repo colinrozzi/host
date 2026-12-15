@@ -12,7 +12,10 @@
     # 82a4106: #284 (a timed-out send closes the socket), #285, #286 (peer-cert-sha256, 0325)
     # bc9ebc9 (0350): 997b7c1 plus #292, theater-cli's spawn drains the global chain subscription
     # from the start, so root's init (seven children, the tree's included) can't freeze every actor
-    theater.url = "github:colinrozzi/theater/bc9ebc9a62ce8a1668f5f919a4c7b36f1946952c";
+    # 573a4bf (0355, for the deployer, 0354): bc9ebc9 plus #291 (docs) and #293, http-client checks
+    # allowed_hosts on every redirect hop (and refuses https to http), caps a response body (the
+    # grant's max_response_bytes, 10 MiB by default) and ends a request at the grant's timeout (60 s)
+    theater.url = "github:colinrozzi/theater/573a4bff128d6b14997cc2ef702e9b6cb88aee84";
     # the root actor (colinrozzi/root, 0297), at release v0.5.1 (0348: the web node's grants; 0350: the tree's 127.0.0.1:8097) (the 0307 and 0308 grants: colin, 12-07 21:04, root holds the ports; autostart; client 0.3.0 verifies by CA + name, 0325): pinned in flake.lock (rev and narHash),
     # with its own lock, so the wasm is
     # the one that repo builds and releases (nix build github:colinrozzi/root/<rev>#root-wasm)
@@ -21,7 +24,7 @@
     root.url = "github:colinrozzi/root/v0.6.0";
     # the deployer (colinrozzi/deployer, 0354): ships each green main of a followed repo onto its
     # child through root's deploy; pinned in flake.lock like root, updated only by a host PR
-    deployer.url = "github:colinrozzi/deployer/a2e62663e029c813ce6b170002e3149ab5aa3bfd";
+    deployer.url = "github:colinrozzi/deployer/12777b2ea738dbd5fd2df6d75d9c326246ab0e25";
   };
 
   outputs = { self, nixpkgs, disko, theater, root, deployer, ... }:
@@ -112,7 +115,8 @@
         # followed by the deployer (0354): each green build of field-view's main, within a minute of
         # the merge; its manifest, and so every grant, still only from here
         host.services.viewer-private = { package = fieldViewer; manifest = ./hosts/server2/manifests/viewer-private.toml;
-          follow = { repo = "colinrozzi/field-view"; asset = "field-viewer.wasm"; }; };
+          # field-view's store is main-builds-2: its first was made immutable, whose tag can't be reused
+          follow = { repo = "colinrozzi/field-view"; asset = "field-viewer.wasm"; store = "main-builds-2"; }; };
         # the tree (0350) at /personal/tree, behind the login: its page reads the private viewer's
         # stream on the same origin; its trust root is in its manifest
         host.services.tree-private = { package = treeView; manifest = ./hosts/server2/manifests/tree-private.toml;
