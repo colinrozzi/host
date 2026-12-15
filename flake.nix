@@ -24,7 +24,7 @@
     root.url = "github:colinrozzi/root/v0.6.0";
     # the deployer (colinrozzi/deployer, 0354): ships each green main of a followed repo onto its
     # child through root's deploy; pinned in flake.lock like root, updated only by a host PR
-    deployer.url = "github:colinrozzi/deployer/12777b2ea738dbd5fd2df6d75d9c326246ab0e25";
+    deployer.url = "github:colinrozzi/deployer/ff8659b83d9ca3ecbb0d3da05f1edfcc1734e2a0";
   };
 
   outputs = { self, nixpkgs, disko, theater, root, deployer, ... }:
