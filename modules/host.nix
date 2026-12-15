@@ -278,7 +278,11 @@ in
           ++ lib.optional serveAcme "acme-${cfg.acmeDomain}.service";
         wants = [ "network-online.target" ] ++ lib.optional serveAcme "acme-${cfg.acmeDomain}.service";
         requires = [ "host-tls.service" ] ++ lib.optional (mountedFiles != [ ]) "host-readonly.service";
-        restartTriggers = [ cfg.rootWasm cfg.rootManifest cfg.rootAllowlist ] ++ map (r: r.src) readOnlyFiles;
+        # what root reads at its start, as installed: the manifest text with the host's autostart line,
+        # and the allowlist with the deployer's line (0354), not the files they're made from, so adding
+        # the deployer's key or a follow restarts it (host #45 didn't, as the reviewed file was unchanged)
+        restartTriggers = [ cfg.rootWasm config.environment.etc."host/root/manifest.toml".text allowlist ]
+          ++ map (r: r.src) readOnlyFiles;
         serviceConfig = {
           # the key handler's directory (theater:simple/keys, theater #277; --key-dir, #281): keys the
           # host holds for actors that sign through it, never in any actor's filesystem path (lux).
