@@ -34,7 +34,7 @@
 #     rollback and the rest are tested in colinrozzi/deployer's CI, with root 0.6.0
 #   - every child's running handlers and effective permissions (0366), from root's `grants NAME`
 #     (theater's get-actor-grants): the node's types but podman, loop and terminal, which root and each
-#     child deny (a probe that doesn't deny them lacks them too);
+#     child deny (a child that doesn't deny them lacks them too);
 #     exactly its disallowed policies not granted; and no "capability not granted" in the journal
 { pkgs, modules, hasRoot, rootClient }:
 let
@@ -700,19 +700,27 @@ pkgs.testers.runNixOSTest {
             ROOT = set(POLICY) | DENIED | {"self", "tcp", "udp", "rpc", "keys", "lifecycle"}
             assert len(ROOT) == 17
             # root itself denies the three (root 0.6.1's manifest, lux), so a child whose manifest leaves
-            # them out runs without them too: the fence probe, which states none of them
+            # them out runs without them too: tree-private's manifest with its deny blocks taken out, run
+            # in its place for a moment (same package and port; the probes end too soon to ask)
             rm = tomllib.loads(server.succeed("cat /etc/host/root/manifest.toml"))
             assert {h["type"] for h in rm["handler"] if h.get("deny")} == DENIED, rm["handler"]
-            assert not [h for h in server.succeed("cat /etc/host/manifests/probe-node.toml").splitlines() if "deny" in h]
-            # the client exits 1 on an err answer: the probe has stopped since its subtest
-            status, out = client.execute(f"{ask} grants probe-node 2>&1")
-            if not out.strip().startswith("ok "):
-                op = f"root --host server --connect server:7900 --pin {pin} --key ${testKeys}/vmop.key --as vmop"
-                assert client.succeed(f"{op} start probe-node").startswith("ok ")
-                out = client.succeed(f"{ask} grants probe-node").strip()
-            assert out.startswith("ok "), f"grants probe-node: {out}"
-            probe = set(json.loads(out[3:])["handlers"])
-            assert not probe & DENIED, f"probe-node runs {sorted(probe & DENIED)}, which root denies"
+            tree = server.succeed("cat /etc/host/manifests/tree-private.toml")
+            nodeny = tree.replace('name = "tree-private"', 'name = "tree-nodeny"')
+            for t in DENIED:
+                assert f'[[handler]]\ntype = "{t}"\ndeny = true\n' in nodeny, t
+                nodeny = nodeny.replace(f'[[handler]]\ntype = "{t}"\ndeny = true\n', "")
+            assert "deny" not in nodeny
+            server.succeed(f"cat > /etc/host/manifests/tree-nodeny.toml <<'EOF'\n{nodeny}EOF")
+            op = f"root --host server --connect server:7900 --pin {pin} --key ${testKeys}/vmop.key --as vmop"
+            client.succeed(f"{op} stop tree-private")
+            assert client.succeed(f"{op} start tree-nodeny").startswith("ok ")
+            out = client.succeed(f"{ask} grants tree-nodeny").strip()
+            assert out.startswith("ok "), f"grants tree-nodeny: {out}"
+            nd = set(json.loads(out[3:])["handlers"])
+            assert nd == ROOT - DENIED, f"tree-nodeny runs {sorted(nd)}: root's deny didn't hold"
+            client.succeed(f"{op} stop tree-nodeny")
+            server.succeed("rm /etc/host/manifests/tree-nodeny.toml")
+            assert client.succeed(f"{op} start tree-private").startswith("ok ")
             for n in CHILDREN:
                 assert set(grants[n]["handlers"]) == ROOT - DENIED, f"{n} runs {sorted(grants[n]['handlers'])}"
             TEN = ("file_system", "store", "http_client", "http_framework", "environment", "random", "process", "message_server", "runtime", "timing")
