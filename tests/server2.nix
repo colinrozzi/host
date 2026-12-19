@@ -33,7 +33,8 @@
 #     check stops at the VM's placeholder certificate), and a try a minute at most. Deploys,
 #     rollback and the rest are tested in colinrozzi/deployer's CI, with root 0.6.0
 #   - every child's running handlers and effective permissions (0366), from root's `grants NAME`
-#     (theater's get-actor-grants): root's types but podman, loop and terminal, which each denies;
+#     (theater's get-actor-grants): the node's types but podman, loop and terminal, which root and each
+#     child deny (a probe that doesn't deny them lacks them too);
 #     exactly its disallowed policies not granted; and no "capability not granted" in the journal
 { pkgs, modules, hasRoot, rootClient }:
 let
@@ -690,14 +691,27 @@ pkgs.testers.runNixOSTest {
                 out = client.succeed(f"{ask} grants {n}").strip()
                 assert out.startswith("ok "), f"grants {n}: {out}"
                 grants[n] = json.loads(out[3:])
-            # root's 17 types (a host-started actor gets every handler the node registers); a child
-            # gets each, narrowed, but podman, loop and terminal, which its deny blocks (theater #294)
-            # take out: they have no policy and nothing to narrow
+            # the node's 17 types; root and every child hold each, narrowed, but podman, loop and
+            # terminal, which their deny blocks (theater #294) take out: they have no policy and nothing
+            # to narrow. Root's own grants aren't readable (its runtime grant covers only its children)
             POLICY = {"filesystem": "file_system", "http-client": "http_client", "process": "process", "random": "random",
                       "message-server": "message_server", "runtime": "runtime", "store": "store", "timer": "timing"}
             DENIED = {"podman", "loop", "terminal"}
             ROOT = set(POLICY) | DENIED | {"self", "tcp", "udp", "rpc", "keys", "lifecycle"}
             assert len(ROOT) == 17
+            # root itself denies the three (root 0.6.1's manifest, lux), so a child whose manifest leaves
+            # them out runs without them too: the fence probe, which states none of them
+            rm = tomllib.loads(server.succeed("cat /etc/host/root/manifest.toml"))
+            assert {h["type"] for h in rm["handler"] if h.get("deny")} == DENIED, rm["handler"]
+            assert not [h for h in server.succeed("cat /etc/host/manifests/probe-node.toml").splitlines() if "deny" in h]
+            out = client.succeed(f"{ask} grants probe-node").strip()
+            if not out.startswith("ok "):
+                op = f"root --host server --connect server:7900 --pin {pin} --key ${testKeys}/vmop.key --as vmop"
+                assert client.succeed(f"{op} start probe-node").startswith("ok ")
+                out = client.succeed(f"{ask} grants probe-node").strip()
+            assert out.startswith("ok "), f"grants probe-node: {out}"
+            probe = set(json.loads(out[3:])["handlers"])
+            assert not probe & DENIED, f"probe-node runs {sorted(probe & DENIED)}, which root denies"
             for n in CHILDREN:
                 assert set(grants[n]["handlers"]) == ROOT - DENIED, f"{n} runs {sorted(grants[n]['handlers'])}"
             TEN = ("file_system", "store", "http_client", "http_framework", "environment", "random", "process", "message_server", "runtime", "timing")
