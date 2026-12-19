@@ -27,8 +27,8 @@
     # deployer's grants held (http-client to github.com, 7900, its key, /var/lib/host/deployer)
     # 0.6.1 (0366): 0.6.0 plus `grants NAME` (read), a child's running handlers and effective
     # permissions from theater's get-actor-grants; without main's 0.7.0 (the runner, its own host PR).
-    # The release-0.6.1 commit, tagged v0.6.1 once reviewed
-    root.url = "github:colinrozzi/root/916edce67457f522603da073ad65d3fdf2a4dc1b";
+    # (lux): root itself denies podman, loop and terminal, so no child can have them
+    root.url = "github:colinrozzi/root/v0.6.1";
     # the deployer (colinrozzi/deployer, 0354): ships each green main of a followed repo onto its
     # child through root's deploy; pinned in flake.lock like root, updated only by a host PR
     deployer.url = "github:colinrozzi/deployer/ff8659b83d9ca3ecbb0d3da05f1edfcc1734e2a0";

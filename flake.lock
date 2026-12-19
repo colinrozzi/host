@@ -396,8 +396,8 @@
       },
       "original": {
         "owner": "colinrozzi",
+        "ref": "v0.6.1",
         "repo": "root",
-        "rev": "916edce67457f522603da073ad65d3fdf2a4dc1b",
         "type": "github"
       }
     },
