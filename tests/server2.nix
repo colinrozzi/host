@@ -32,6 +32,10 @@
 #     its key made and root-key.pub written, root's way in reached through the lo fence (its TLS
 #     check stops at the VM's placeholder certificate), and a try a minute at most. Deploys,
 #     rollback and the rest are tested in colinrozzi/deployer's CI, with root 0.6.0
+#   - every child's running handlers and effective permissions (0366), from root's `grants NAME`
+#     (theater's get-actor-grants): the node's types but podman, loop and terminal, which root and each
+#     child deny (a child that doesn't deny them lacks them too);
+#     exactly its disallowed policies not granted; and no "capability not granted" in the journal
 { pkgs, modules, hasRoot, rootClient }:
 let
   ssh-keys = import "${pkgs.path}/nixos/tests/ssh-keys.nix" pkgs;
@@ -393,8 +397,6 @@ pkgs.testers.runNixOSTest {
   name = "server2";
   nodes.server = { lib, ... }: {
     imports = modules;
-    # each actor's running handler set, in the journal (0351's subtest): theater has no query for it
-    systemd.services.host-theater.environment.RUST_LOG = "info,theater::theater_runtime=debug,theater::actor::runtime=debug";
     users.users.root.openssh.authorizedKeys.keys = lib.mkForce [ ssh-keys.snakeOilPublicKey ];
     users.users.other = { isNormalUser = true; };
     host.rootAllowlist = lib.mkForce "${testKeys}/allowlist";
@@ -677,39 +679,50 @@ pkgs.testers.runNixOSTest {
             assert server.succeed(f"{in_theater} stat -c '%U %a' {PS}").strip() == "root 644"
             server.fail(f"{in_theater} setpriv --reuid=900 --regid=900 --clear-groups sh -c 'echo x >> {PS}'")
 
-        with subtest("every child runs root's handler types, and its manifest states each of them (0351, lux)"):
-            import tomllib, re
-            # The running set, from theater's debug log (RUST_LOG above): each spawn's "Processing
-            # SpawnActor command for: NAME", then "Setting up N handlers" and N "Spawning task for
-            # handler: TYPE". Root starts its autostarts one at a time, so a spawn's lines follow it.
-            # theater has no query for an actor's handlers, their configs or its effective
-            # permissions (GetActorManifest returns the manifest as written), so what is checked
-            # below for configs and permissions is the manifest; the running set is checked here
-            running, cur, want_n = {}, None, {}
-            for line in server.succeed("journalctl -u host-theater --no-pager -o cat").splitlines():
-                m = re.search(r"Processing SpawnActor command for: (\S+)", line)
-                if m:
-                    cur = m.group(1) if m.group(1) not in running else None
-                    if cur: running[cur] = []
-                    continue
-                m = re.search(r"Setting up (\d+) handlers", line)
-                if m and cur: want_n[cur] = int(m.group(1))
-                m = re.search(r"Spawning task for handler: (\S+)", line)
-                if m and cur: running[cur].append(m.group(1))
+        with subtest("every child runs root's handler types but the three it denies, and its manifest states each (0351, 0366, lux)"):
+            import tomllib, json
+            # The running set and the effective permissions, as theater records them: root's `grants
+            # NAME` (root 0.6.1), theater's get-actor-grants (#295), over root's way in with the read key
+            pin = server.succeed(f"{in_theater} root fingerprint /var/lib/host/tls/cert.pem").strip()
+            ask = f"root --host server --connect server:7900 --pin {pin} --key ${testKeys}/vmread.key --as vmread"
             CHILDREN = ("field-node", "login", "front", "front-redirect", "viewer-public", "viewer-private", "tree-private", "deployer")
-            for n in ("root",) + CHILDREN:
-                assert n in running and len(running[n]) == want_n.get(n), f"{n}'s handlers: {running.get(n)} of {want_n.get(n)}"
-            # root's types, as it runs (not its manifest, which names 8: a host-started actor gets
-            # every handler the node registers); a manifest narrows a child's handlers, never drops one
-            ROOT = set(running["root"])
-            assert len(ROOT) == 17, f"root runs {sorted(ROOT)}"
+            grants = {}
             for n in CHILDREN:
-                assert set(running[n]) == ROOT, f"{n} runs {sorted(running[n])}, root {sorted(ROOT)}"
-            # each type is stated: a [[handler]] block, or its permission policy. podman, loop and
-            # terminal can be neither denied nor narrowed (no policy; no config that narrows): a theater gap
+                out = client.succeed(f"{ask} grants {n}").strip()
+                assert out.startswith("ok "), f"grants {n}: {out}"
+                grants[n] = json.loads(out[3:])
+            # the node's 17 types; root and every child hold each, narrowed, but podman, loop and
+            # terminal, which their deny blocks (theater #294) take out: they have no policy and nothing
+            # to narrow. Root's own grants aren't readable (its runtime grant covers only its children)
             POLICY = {"filesystem": "file_system", "http-client": "http_client", "process": "process", "random": "random",
                       "message-server": "message_server", "runtime": "runtime", "store": "store", "timer": "timing"}
-            GAP = {"podman", "loop", "terminal"}
+            DENIED = {"podman", "loop", "terminal"}
+            ROOT = set(POLICY) | DENIED | {"self", "tcp", "udp", "rpc", "keys", "lifecycle"}
+            assert len(ROOT) == 17
+            # root itself denies the three (root 0.6.1's manifest, lux), so a child whose manifest leaves
+            # them out runs without them too: tree-private's manifest with its deny blocks taken out, run
+            # in its place for a moment (same package and port; the probes end too soon to ask)
+            rm = tomllib.loads(server.succeed("cat /etc/host/root/manifest.toml"))
+            assert {h["type"] for h in rm["handler"] if h.get("deny")} == DENIED, rm["handler"]
+            tree = server.succeed("cat /etc/host/manifests/tree-private.toml")
+            nodeny = tree.replace('name = "tree-private"', 'name = "tree-nodeny"')
+            for t in DENIED:
+                assert f'[[handler]]\ntype = "{t}"\ndeny = true\n' in nodeny, t
+                nodeny = nodeny.replace(f'[[handler]]\ntype = "{t}"\ndeny = true\n', "")
+            assert not [h for h in tomllib.loads(nodeny)["handler"] if h.get("deny")], nodeny
+            server.succeed(f"cat > /etc/host/manifests/tree-nodeny.toml <<'EOF'\n{nodeny}EOF")
+            op = f"root --host server --connect server:7900 --pin {pin} --key ${testKeys}/vmop.key --as vmop"
+            client.succeed(f"{op} stop tree-private")
+            assert client.succeed(f"{op} start tree-nodeny").startswith("ok ")
+            out = client.succeed(f"{ask} grants tree-nodeny").strip()
+            assert out.startswith("ok "), f"grants tree-nodeny: {out}"
+            nd = set(json.loads(out[3:])["handlers"])
+            assert nd == ROOT - DENIED, f"tree-nodeny runs {sorted(nd)}: root's deny didn't hold"
+            client.succeed(f"{op} stop tree-nodeny")
+            server.succeed("rm /etc/host/manifests/tree-nodeny.toml")
+            assert client.succeed(f"{op} start tree-private").startswith("ok ")
+            for n in CHILDREN:
+                assert set(grants[n]["handlers"]) == ROOT - DENIED, f"{n} runs {sorted(grants[n]['handlers'])}"
             TEN = ("file_system", "store", "http_client", "http_framework", "environment", "random", "process", "message_server", "runtime", "timing")
             # what each child uses (its package's template); every other policy is disallowed, but timing,
             # the timer it runs on. A "block" one is narrowed by its [[handler]] block, its policy inherited
@@ -720,10 +733,22 @@ pkgs.testers.runNixOSTest {
                     "deployer": {"file_system": "restrict", "http_client": "block"}}
             for n in CHILDREN:
                 m = tomllib.loads(server.succeed(f"cat /etc/host/manifests/{n}.toml"))
-                blocks = {h["type"]: h for h in m["handler"]}
+                blocks = {h["type"]: h for h in m["handler"] if not h.get("deny")}
+                denies = {h["type"] for h in m["handler"] if h.get("deny")}
+                assert denies == DENIED, f"{n} denies {sorted(denies)}"
                 pp = m.get("permission_policy", {})
-                unstated = {t for t in ROOT if t not in blocks and POLICY.get(t) not in pp}
-                assert unstated == GAP, f"{n} leaves {sorted(unstated - GAP)} to root's grant"
+                # each type is stated: a [[handler]] block, its permission policy, or a deny
+                unstated = {t for t in ROOT if t not in blocks and POLICY.get(t) not in pp and t not in denies}
+                assert not unstated, f"{n} leaves {sorted(unstated)} to root's grant"
+                # theater's record: exactly the disallowed policies are not granted (null). store's and
+                # message_server's grants have no fields and theater 275b84f writes a granted one as null
+                # too, so for those two only "not granted" is checked (a theater issue, host #47)
+                perms = grants[n]["permissions"]
+                assert set(perms) == set(TEN), f"{n}'s permissions name {sorted(perms)}"
+                for cap in TEN:
+                    disallowed = cap != "timing" and USES[n].get(cap, "disallow") == "disallow"
+                    if cap in ("store", "message_server") and not disallowed: continue
+                    assert (perms[cap] is None) == disallowed, f"{n}: {cap} granted {perms[cap]!r}"
                 for cap in TEN:
                     if cap == "timing": continue
                     use = USES[n].get(cap, "disallow")
@@ -733,6 +758,10 @@ pkgs.testers.runNixOSTest {
                         assert pp.get(cap, {}).get("type") == use, f"{n}: {cap} is {pp.get(cap)}, not {use}"
                 assert blocks["udp"]["max_sockets"] == 0 and blocks["udp"]["allowed_bind_ports"] == [] and blocks["udp"]["allowed_peers"] == [], f"{n}: {blocks['udp']}"
                 assert blocks["rpc"]["callers"] == [], f"{n}: rpc {blocks['rpc']}"
+            # since 0353 a disallowed store, random or message_server refuses: no child calls one it isn't
+            # granted (lux, b97967ae); what a child logs of a refusal lands in host-theater's journal
+            journal = server.succeed("journalctl -u host-theater --no-pager -o cat")
+            assert "capability not granted" not in journal, [l for l in journal.splitlines() if "capability not granted" in l][:20]
 
         with subtest("the deployer: its grants, its key, its line on root's allowlist, root's way in (0354)"):
             import tomllib

@@ -15,13 +15,20 @@
     # 573a4bf (0355, for the deployer, 0354): bc9ebc9 plus #291 (docs) and #293, http-client checks
     # allowed_hosts on every redirect hop (and refuses https to http), caps a response body (the
     # grant's max_response_bytes, 10 MiB by default) and ends a request at the grant's timeout (60 s)
-    theater.url = "github:colinrozzi/theater/573a4bff128d6b14997cc2ef702e9b6cb88aee84";
+    # 275b84f (0366): 573a4bf plus #294, a [[handler]] block may be `deny = true`, which leaves that
+    # handler out of an actor and its children (0352: podman, loop, terminal), and #295, every policy
+    # with a handler enforced (store, random, timing, message_server too; environment and
+    # http_framework refuse a restrict) and get-actor-grants, an actor's running set (0353)
+    theater.url = "github:colinrozzi/theater/275b84fa451892b0d07fd9e5bc3acf65befd0fdb";
     # the root actor (colinrozzi/root, 0297), at release v0.5.1 (0348: the web node's grants; 0350: the tree's 127.0.0.1:8097) (the 0307 and 0308 grants: colin, 12-07 21:04, root holds the ports; autostart; client 0.3.0 verifies by CA + name, 0325): pinned in flake.lock (rev and narHash),
     # with its own lock, so the wasm is
     # the one that repo builds and releases (nix build github:colinrozzi/root/<rev>#root-wasm)
     # 0.6.0 (0354): `deploy NAME SHA256|manifest`, the deploy:NAME right, list's package=, and the
     # deployer's grants held (http-client to github.com, 7900, its key, /var/lib/host/deployer)
-    root.url = "github:colinrozzi/root/v0.6.0";
+    # 0.6.1 (0366): 0.6.0 plus `grants NAME` (read), a child's running handlers and effective
+    # permissions from theater's get-actor-grants; without main's 0.7.0 (the runner, its own host PR).
+    # (lux): root itself denies podman, loop and terminal, so no child can have them
+    root.url = "github:colinrozzi/root/v0.6.1";
     # the deployer (colinrozzi/deployer, 0354): ships each green main of a followed repo onto its
     # child through root's deploy; pinned in flake.lock like root, updated only by a host PR
     deployer.url = "github:colinrozzi/deployer/ff8659b83d9ca3ecbb0d3da05f1edfcc1734e2a0";

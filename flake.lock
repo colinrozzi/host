@@ -387,16 +387,16 @@
         "theater": "theater_3"
       },
       "locked": {
-        "lastModified": 1797222878,
-        "narHash": "sha256-HLJGllZFF26ASqE/WQbJ+2bB/b6mLYs3Ieu2IVFdnm4=",
+        "lastModified": 1797699567,
+        "narHash": "sha256-E997KZZdaxs6R87JisFO+grEYPpx9ID8r+f4VBnAhfg=",
         "owner": "colinrozzi",
         "repo": "root",
-        "rev": "e560b9cfca305f6b528403bebcf2e1c3d7a00cfe",
+        "rev": "916edce67457f522603da073ad65d3fdf2a4dc1b",
         "type": "github"
       },
       "original": {
         "owner": "colinrozzi",
-        "ref": "v0.6.0",
+        "ref": "v0.6.1",
         "repo": "root",
         "type": "github"
       }
@@ -665,17 +665,17 @@
         "rust-overlay": "rust-overlay_6"
       },
       "locked": {
-        "lastModified": 1796603463,
-        "narHash": "sha256-/P/cZZ9AvJPA0CyO4y1Zfe7/ZxFd/kJDPZH7UCN3ARc=",
+        "lastModified": 1797697201,
+        "narHash": "sha256-ZzL6hSUfN/y1S2V0PG0jD1BMCAY2YlZBBp+IPWnyEFg=",
         "owner": "colinrozzi",
         "repo": "theater",
-        "rev": "8ec7f5365f3f7de2f4d2a4f25a3ce8cb16de8d28",
+        "rev": "275b84fa451892b0d07fd9e5bc3acf65befd0fdb",
         "type": "github"
       },
       "original": {
         "owner": "colinrozzi",
         "repo": "theater",
-        "rev": "8ec7f5365f3f7de2f4d2a4f25a3ce8cb16de8d28",
+        "rev": "275b84fa451892b0d07fd9e5bc3acf65befd0fdb",
         "type": "github"
       }
     },
@@ -687,17 +687,17 @@
         "rust-overlay": "rust-overlay_7"
       },
       "locked": {
-        "lastModified": 1797303670,
-        "narHash": "sha256-dS5LAh2bjMid435DB22vPYZr9uXFf7N9n9dKtpKQz0Q=",
+        "lastModified": 1797697201,
+        "narHash": "sha256-ZzL6hSUfN/y1S2V0PG0jD1BMCAY2YlZBBp+IPWnyEFg=",
         "owner": "colinrozzi",
         "repo": "theater",
-        "rev": "573a4bff128d6b14997cc2ef702e9b6cb88aee84",
+        "rev": "275b84fa451892b0d07fd9e5bc3acf65befd0fdb",
         "type": "github"
       },
       "original": {
         "owner": "colinrozzi",
         "repo": "theater",
-        "rev": "573a4bff128d6b14997cc2ef702e9b6cb88aee84",
+        "rev": "275b84fa451892b0d07fd9e5bc3acf65befd0fdb",
         "type": "github"
       }
     }
