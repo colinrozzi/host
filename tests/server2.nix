@@ -709,7 +709,7 @@ pkgs.testers.runNixOSTest {
             for t in DENIED:
                 assert f'[[handler]]\ntype = "{t}"\ndeny = true\n' in nodeny, t
                 nodeny = nodeny.replace(f'[[handler]]\ntype = "{t}"\ndeny = true\n', "")
-            assert "deny" not in nodeny
+            assert not [h for h in tomllib.loads(nodeny)["handler"] if h.get("deny")], nodeny
             server.succeed(f"cat > /etc/host/manifests/tree-nodeny.toml <<'EOF'\n{nodeny}EOF")
             op = f"root --host server --connect server:7900 --pin {pin} --key ${testKeys}/vmop.key --as vmop"
             client.succeed(f"{op} stop tree-private")
