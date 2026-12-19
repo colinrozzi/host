@@ -83,10 +83,25 @@ max_sockets = 0
 type = "rpc"
 callers = []
 
+# podman, loop and terminal have no policy and no config that narrows them, so each is denied
+# (theater #294, 0352): left out of this actor's handlers and of any it spawns. The package
+# doesn't import them; one that did would be refused at spawn
+[[handler]]
+type = "podman"
+deny = true
+
+[[handler]]
+type = "loop"
+deny = true
+
+[[handler]]
+type = "terminal"
+deny = true
+
 # the capabilities with a policy: file_system narrowed to its own directory (packages/, its state,
 # root-key.pub); http_client narrowed by its block above; the rest disallowed but timing. Of these,
-# theater bc9ebc9 enforces file_system, http_client, process and runtime; store, random and
-# message_server are stated for when it does (0351, a theater gap)
+# theater 275b84fa enforces each (0353): a call a disallowed one covers is refused, "capability not
+# granted"
 [permission_policy.file_system]
 type = "restrict"
 [permission_policy.file_system.config]
@@ -115,7 +130,5 @@ type = "disallow"
 [permission_policy.message_server]
 type = "disallow"
 
-# podman, loop and terminal have neither a policy nor a config that narrows them (a theater gap);
-# the package doesn't import them
 [permission_policy.runtime]
 type = "disallow"

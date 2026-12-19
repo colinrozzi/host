@@ -51,11 +51,25 @@ max_sockets = 0
 type = "rpc"
 callers = []
 
+# podman, loop and terminal have no policy and no config that narrows them, so each is denied
+# (theater #294, 0352): left out of this actor's handlers and of any it spawns. The package
+# doesn't import them; one that did would be refused at spawn
+[[handler]]
+type = "podman"
+deny = true
+
+[[handler]]
+type = "loop"
+deny = true
+
+[[handler]]
+type = "terminal"
+deny = true
+
 # the capabilities with a policy, each disallowed but timing (the timer it runs on): a disallowed
-# one is "not granted". Of these, theater bc9ebc9 enforces file_system, http_client, process and
-# runtime (their handlers' set_permissions); store, random and message_server are stated for when it
-# does: no handler reads them yet (0351, a theater gap). No [[handler]] process block beside a
-# disallowed process: theater refuses it ("process is not granted"; host #38's run)
+# one is "not granted". Of these, theater 275b84fa enforces each (0353): a call a disallowed one
+# covers is refused, "capability not granted". No [[handler]] process block beside a disallowed
+# process: theater refuses it ("process is not granted"; host #38's run)
 [permission_policy.file_system]
 type = "disallow"
 
@@ -80,7 +94,5 @@ type = "disallow"
 [permission_policy.message_server]
 type = "disallow"
 
-# podman, loop and terminal have neither a policy nor a config that narrows them, so a child keeps
-# root's; the package doesn't import them. A theater gap
 [permission_policy.runtime]
 type = "disallow"

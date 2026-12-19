@@ -51,18 +51,16 @@ root.wasm and its manifest.toml in /etc/host/root, and runs it with
   the wasm or the manifest changed.
 - **Child manifests** go in /etc/host/manifests, root's and read-only to the
   host user; each states every grant it gets (root's README). Root refuses one
-  without a runtime policy or a tcp `allowed_listen`. A child runs every handler
-  type root runs (17 at theater bc9ebc9), and a type its manifest leaves out keeps
-  root's grant, so each manifest states all of them, denied or narrowed (0351):
-  the ten permission policies (disallowed unless used; timing left for the timer),
-  udp with no socket, rpc with no caller. Of the policies, theater enforces only
-  file_system, http_client, process and runtime yet. The store, random and
-  message_server disallows are inert until experiment 0353: documentation, not
-  enforcement. What limits those types today is each package's imports (and
-  message-server's `senders`), so don't count on them. podman, loop and
-  terminal can't be narrowed at all (theater gaps). The VM test reads each
-  child's running handler set from theater's debug log, since theater has no
-  query for an actor's handlers or effective permissions.
+  without a runtime policy or a tcp `allowed_listen`. A child gets every handler
+  type root runs, and a type its manifest leaves out keeps root's grant, so each
+  manifest states all of them, denied or narrowed (0351): the ten permission
+  policies (disallowed unless used; timing left for the timer), udp with no
+  socket, rpc with no caller, and podman, loop and terminal, which have no
+  policy, denied by a `deny = true` block (theater #294), so a child runs 14.
+  Since theater 275b84f (#295, 0353) every policy with a handler is enforced: a
+  call a disallowed one covers is refused, "capability not granted". The VM test
+  reads each child's running handler set and effective permissions with root's
+  `grants NAME` (theater's get-actor-grants).
 - **A service's read-only files** (`host.services.NAME.readOnly`, e.g. the
   gate's gate-keys) live root-owned in /etc/host/readonly/NAME and are
   bind-mounted read-only at /var/lib/host/NAME/FILE in host-theater's
