@@ -704,8 +704,9 @@ pkgs.testers.runNixOSTest {
             rm = tomllib.loads(server.succeed("cat /etc/host/root/manifest.toml"))
             assert {h["type"] for h in rm["handler"] if h.get("deny")} == DENIED, rm["handler"]
             assert not [h for h in server.succeed("cat /etc/host/manifests/probe-node.toml").splitlines() if "deny" in h]
-            out = client.succeed(f"{ask} grants probe-node").strip()
-            if not out.startswith("ok "):
+            # the client exits 1 on an err answer: the probe has stopped since its subtest
+            status, out = client.execute(f"{ask} grants probe-node 2>&1")
+            if not out.strip().startswith("ok "):
                 op = f"root --host server --connect server:7900 --pin {pin} --key ${testKeys}/vmop.key --as vmop"
                 assert client.succeed(f"{op} start probe-node").startswith("ok ")
                 out = client.succeed(f"{ask} grants probe-node").strip()
