@@ -6,6 +6,9 @@ copied onto the server, no deploy scripts. Everything else is an actor.
 
 The design is doc/one-daemon in the field. First machine: server2.
 
+On server2, [keeper](https://github.com/colinrozzi/keeper) runs beside root now, as a systemd service of
+its own (`modules/keeper.nix`).
+
 ## Shape
 
 - **The host** (NixOS): one systemd unit running `theater` at a pinned
