@@ -32,6 +32,8 @@
 #     its key made and root-key.pub written, root's way in reached through the lo fence (its TLS
 #     check stops at the VM's placeholder certificate), and a try a minute at most. Deploys,
 #     rollback and the rest are tested in colinrozzi/deployer's CI, with root 0.6.0
+#   - keeper (t-16db30): up beside host-theater as its own user, with an empty list it made; a list
+#     that's there is left alone; 7950, for its packs app, is open from the client
 #   - every child's running handlers and effective permissions (0366), from root's `grants NAME`
 #     (theater's get-actor-grants): the node's types but podman, loop and terminal, which root and each
 #     child deny (a child that doesn't deny them lacks them too);
@@ -479,6 +481,27 @@ pkgs.testers.runNixOSTest {
         server.succeed("systemd-run --unit=probe-8080 python3 -m http.server 8080 --bind 0.0.0.0")
         server.wait_for_open_port(8080)
         client.fail("nc -z -w 5 server 8080")
+
+    with subtest("keeper: its own service and user, an empty list made once, 7950 open (t-16db30)"):
+        server.wait_for_unit("keeper.service")
+        LIST = "/var/lib/keeper/.config/keeper/keep.toml"
+        ls = "su - keeper -c 'keeper ls --json'"
+        server.wait_until_succeeds(ls, timeout=60)
+        assert server.succeed(ls).strip() == "[]", server.succeed(ls)
+        assert server.succeed("su - keeper -c 'keeper version'").strip() == "v0.1.0"
+        pid = server.succeed("systemctl show -p MainPID --value keeper.service").strip()
+        assert server.succeed(f"stat -c %U /proc/{pid}").strip() == "keeper"
+        assert server.succeed("stat -c '%U %a' /var/lib/keeper").strip() == "keeper 700"
+        assert server.succeed(f"stat -c '%U %s' {LIST}").strip() == "keeper 0"
+        # a list that's there is the machine's: a restart keeps it
+        server.succeed(f"echo '# mine' > {LIST}", "systemctl restart keeper.service")
+        server.wait_until_succeeds(ls, timeout=60)
+        assert server.succeed(f"cat {LIST}").strip() == "# mine"
+        # nothing listens on 7950 until packs is on the list: a stand-in, reached from the client
+        server.succeed("systemd-run --unit=probe-7950 --uid=keeper python3 -m http.server 7950 --bind 0.0.0.0")
+        server.wait_for_open_port(7950)
+        client.succeed("nc -z -w 5 server 7950")
+        server.succeed("systemctl stop probe-7950.service")
 
     with subtest("the journal is capped"):
         conf = server.succeed("systemd-analyze cat-config systemd/journald.conf")

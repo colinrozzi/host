@@ -87,6 +87,12 @@
       treeView = pkgs.fetchurl {
         url = "https://github.com/colinrozzi/tree-view/releases/download/v0.1.3/tree-view.wasm";
         sha256 = "f504312f3aa7e48dd59a7868d7366307eb340342e5fab1cf8563cb2ee288db06"; };
+      # keeper (t-16db30): colinrozzi/keeper's release v0.1.0, the static binary, by its published
+      # sha256; the same release runs on linode and server3
+      keeperPkg = let bin = pkgs.fetchurl {
+        url = "https://github.com/colinrozzi/keeper/releases/download/v0.1.0/keeper-linux-x86_64";
+        sha256 = "6a2fe478b9ce9ba8297daac8cf0ab7143539c11050f08e6b08f4b65287efd96c"; };
+        in pkgs.runCommandLocal "keeper-0.1.0" { meta.mainProgram = "keeper"; } "install -Dm755 ${bin} $out/bin/keeper";
       # the scopes served to anyone: the lines of hosts/server2/public-scopes that aren't comments,
       # which the node's public door reads and the public viewer's arg scopes repeats
       lines = f: builtins.filter (l: l != "" && builtins.substring 0 1 l != "#")
@@ -147,8 +153,11 @@
         # for a boot that runs the same way each time. field-peer and field-gate are gone since 0343
         # the deployer last (0354): at its first tick it puts back each followed child's last good
         host.rootAutostart = "login,front,front-redirect,viewer-public,viewer-private,tree-private,field-node,deployer";
-        # 7443 the gate; 443 the front (colin's OK, 12-11); 80 is open for ACME already (host.nix)
-        networking.firewall.allowedTCPPorts = [ 7443 443 ];
+        # keeper, beside root: a service of its own (modules/keeper.nix)
+        host.keeper.package = keeperPkg;
+        # 7443 the gate; 443 the front (colin's OK, 12-11); 80 is open for ACME already (host.nix);
+        # 7950 packs, an app of keeper's (t-16db30): nothing listens until it's on keeper's list
+        networking.firewall.allowedTCPPorts = [ 7443 443 7950 ];
       };
     in
     {
@@ -158,6 +167,7 @@
           disko.nixosModules.disko
           ./modules/base.nix
           ./modules/host.nix
+          ./modules/keeper.nix
           hostModule
           ./hosts/server2/configuration.nix
         ];
@@ -165,13 +175,13 @@
 
       packages.${system} = { theater = theaterPkg; root = rootWasm; root-client = rootClient;
                              field-node = fieldNode; front = frontWasm; login = loginWasm;
-                             field-viewer = fieldViewer; deployer = deployerWasm; };
+                             field-viewer = fieldViewer; deployer = deployerWasm; keeper = keeperPkg; };
 
       # the root actor's own test (test.sh under theater) is in colinrozzi/root's CI; here the VM test
       checks.${system}.server2 = import ./tests/server2.nix {
         inherit pkgs rootClient;
         hasRoot = true;
-        modules = [ ./modules/base.nix ./modules/host.nix hostModule ];
+        modules = [ ./modules/base.nix ./modules/host.nix ./modules/keeper.nix hostModule ];
       };
     };
 }
