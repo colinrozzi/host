@@ -219,7 +219,8 @@ three get goes in `modules/fleet.nix`. There is no Theater root actor here, so n
 
 `nix build .#checks.x86_64-linux.fleet -L` boots what they share in a VM beside a
 client: ssh by key only, keeper up with an empty list, 22 and 7950 open and
-another port not. It doesn't cover the Linode's disk and boot, which are server2's.
+another port not. `nix build .#nixosConfigurations.fleet-1.config.system.build.installTest -L`
+partitions a blank disk, installs fleet-1 on it and boots from it. CI runs both.
 
 ### Tools
 
