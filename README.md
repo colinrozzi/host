@@ -220,7 +220,9 @@ three get goes in `modules/fleet.nix`. There is no Theater root actor here, so n
 `nix build .#checks.x86_64-linux.fleet -L` boots what they share in a VM beside a
 client: ssh by key only, keeper up with an empty list, 22 and 7950 open and
 another port not. `nix build .#nixosConfigurations.fleet-1.config.system.build.installTest -L`
-partitions a blank disk, installs fleet-1 on it and boots from it. CI runs both.
+partitions a blank disk, installs fleet-1 on it and boots from it.
+`nix build .#checks.x86_64-linux.fleet-disk -L` partitions one from the installer
+image `nixos-anywhere` boots, whose systemd is not ours. CI runs all three.
 
 ### Tools
 
@@ -243,31 +245,41 @@ inside `nix develop`, one machine at a time. Three things have to be right:
   "Direct Disk". So the install stops before its reboot, the profile is changed,
   and then the machine is rebooted.
 
+Each `( … )` below stops at its first failure and says so; go on only when it ended with its `ok`
+line. Don't pipe a step through `tail` or the like outside of them: a pipeline without
+`pipefail` reports `tail`'s success, not the install's.
+
 ```sh
 name=fleet-1 ip=172.104.215.200 id=115393114
 key=~/.ssh/id_ed25519                        # the runner's, which gets root there now
 export LINODE_CLI_TOKEN=$(cat ~/.config/linode/token)
 
 # 0. the key you're using will still get in afterwards
-grep -qF "$(ssh-keygen -y -f "$key" | cut -d' ' -f2)" keys/root.pub && echo "key ok" || echo "STOP: not in keys/root.pub"
+# 1. up to 2 GB, the disk left as it is
+( set -euo pipefail; trap '[ $? = 0 ] || echo "FAILED: stop here" >&2' EXIT
+  grep -qF "$(ssh-keygen -y -f "$key" | cut -d' ' -f2)" keys/root.pub || { echo "$key is not in keys/root.pub" >&2; exit 1; }
+  linode-cli linodes resize $id --type g6-standard-1 --allow_auto_disk_resize false
+  echo "ok: resizing" )
 
-# 1. up to 2 GB, the disk left as it is; wait until it's running again, as g6-standard-1
-linode-cli linodes resize $id --type g6-standard-1 --allow_auto_disk_resize false
+# wait until it's running again, as g6-standard-1
 linode-cli linodes view $id --format label,type,status
 
 # 2. install, without the reboot
-nixos-anywhere --flake .#$name --target-host root@$ip -i "$key" --copy-host-keys --phases kexec,disko,install
-
-# 3. boot from the disk from now on, with Linode's network helper off; then reboot into NixOS
-config=$(linode-cli linodes configs-list $id --text --no-headers --format id)
-linode-cli linodes config-update $id $config --kernel linode/direct-disk --helpers.network false
-linode-cli linodes reboot $id
+# 3. only if that worked: boot from the disk from now on, with Linode's network helper off; then
+#    reboot into NixOS
+( set -euo pipefail; trap '[ $? = 0 ] || echo "FAILED: stop here, see install-$name.log" >&2' EXIT
+  nixos-anywhere --flake .#$name --target-host root@$ip -i "$key" --copy-host-keys \
+    --phases kexec,disko,install 2>&1 | tee install-$name.log
+  config=$(linode-cli linodes configs-list $id --text --no-headers --format id)
+  linode-cli linodes config-update $id $config --kernel linode/direct-disk --helpers.network false
+  linode-cli linodes reboot $id
+  echo "ok: installed, rebooting" )
 
 # 4. look
-ssh -i "$key" root@$ip 'hostname; systemctl is-system-running; su - keeper -c "keeper ls"'
+ssh -i "$key" root@$ip 'hostname && systemctl is-system-running --wait && su - keeper -c "keeper ls"' && echo ok || echo FAILED
 
 # 5. back down to a Nanode (it reboots again), and look again as in 4
-linode-cli linodes resize $id --type g6-nanode-1 --allow_auto_disk_resize false
+linode-cli linodes resize $id --type g6-nanode-1 --allow_auto_disk_resize false && echo ok || echo FAILED
 ```
 
 `--copy-host-keys` keeps the Debian system's ssh host keys, so `known_hosts` stays
@@ -291,6 +303,20 @@ root actor for its status, and they have neither. Until it does, later changes a
   server2's own system came out of the move unchanged, to the same store path.
 - **keeper's list isn't in the flake yet** (decided in building, t-6f29d2): no app
   is on it. Declaring it here is the ticket's step 1.
+- **The disk layout uses the installer's `udevadm`, not disko's** (decided in
+  building, t-0f0702): disko's script carries the `udevadm` of our nixpkgs, but
+  waits for the udevd of whatever installer nixos-anywhere booted. When 262's
+  `udevadm settle` met the 25.05 image's udevd (257), it found no varlink socket,
+  took udevd for not running and exited 0 without waiting, so `mkswap` ran before
+  its by-partlabel link was there. The running system's own `udevadm` always goes
+  with its udevd, so `modules/linode-disk.nix` has the script use that. Not a
+  sleep or a retry, which would only make the race rarer. A newer installer image
+  (nixos-anywhere 1.14.0 has 26.11's) would hide this until the next such change.
+  `installTest` couldn't see it: there both come from our nixpkgs. So
+  `checks.fleet-disk` partitions from the image nixos-anywhere really boots.
+- **A failed install stops before the boot settings** (decided in building,
+  t-0f0702): the first install's failure was hidden by a pipe through `tail`, and
+  the next steps point the Linode at the disk and reboot it.
 
 ## Updating server2 (0296)
 

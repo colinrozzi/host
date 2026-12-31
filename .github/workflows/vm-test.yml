@@ -58,3 +58,6 @@ jobs:
       # disko partitions a blank disk as nixos-anywhere has it do, and the machine boots from it
       - name: A fleet machine installs on its disk and boots from it
         run: nix build --no-link .#nixosConfigurations.fleet-1.config.system.build.installTest -L
+      # the same disk layout, from the installer nixos-anywhere boots, whose udev isn't ours (t-0f0702)
+      - name: A fleet machine's disk is partitioned from nixos-anywhere's installer
+        run: nix build --no-link .#checks.x86_64-linux.fleet-disk -L
