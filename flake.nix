@@ -201,6 +201,11 @@
         };
         # what the fleet's machines share, in a VM: all of it but the Linode's disk and boot
         fleet = import ./tests/fleet.nix { inherit pkgs; modules = fleetModules; };
+        # their disk, partitioned from the installer nixos-anywhere boots (t-0f0702)
+        fleet-disk = import ./tests/fleet-disk.nix {
+          inherit pkgs;
+          diskoScript = self.nixosConfigurations.fleet-1.config.system.build.diskoScript;
+        };
       };
     };
 }
