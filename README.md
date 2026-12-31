@@ -9,6 +9,8 @@ The design is doc/one-daemon in the field. First machine: server2.
 On server2, [keeper](https://github.com/colinrozzi/keeper) runs beside root now, as a systemd service of
 its own (`modules/keeper.nix`).
 
+The fleet (fleet-1, fleet-2, fleet-3) runs keeper and nothing else: [The fleet](#the-fleet-t-6f29d2).
+
 ## Shape
 
 - **The host** (NixOS): one systemd unit running `theater` at a pinned
@@ -153,9 +155,10 @@ we want to start before that lands.
   firewall; on the machine itself an nftables fence on lo still lets only
   root, admin and the host user connect. `host-tls` makes its certificate on
   first boot.
-- `hosts/server2/`: the Linode (GRUB from the disk, serial console ttyS0 at
-  19200, eth0 by DHCP) and its disk (`disko.nix`: GPT on /dev/sda, a BIOS boot
-  partition, 1 GiB swap, ext4).
+- `modules/linode.nix`: what every Linode needs (GRUB from the disk, serial
+  console ttyS0 at 19200, eth0 by DHCP) and its disk (`linode-disk.nix`: GPT on
+  /dev/sda, a BIOS boot partition, 1 GiB swap, ext4).
+- `hosts/server2/`: its name, its certificate, its manifests and keys.
 
 **Test:** `nix build .#checks.x86_64-linux.server2 -L` boots the config in a VM
 beside a client VM. It checks:
@@ -171,7 +174,8 @@ beside a client VM. It checks:
   TCP get nothing; the log names the key and the refusal
 - the lo fence holds through the server's own IPv4 and IPv6 addresses too
 
-CI (`.github/workflows/vm-test.yml`) runs it on every PR.
+CI (`.github/workflows/vm-test.yml`) runs it on every PR, with the fleet's
+(`tests/fleet.nix`), and builds the fleet's systems.
 
 ## Installing server2 (colin's step, after review)
 
@@ -195,6 +199,98 @@ It partitions /dev/sda with disko, installs, and reboots into NixOS. Afterwards,
 the host key changes: remove server2's old line from `~/.ssh/known_hosts`. Then
 `ssh root@45.56.119.74 systemctl status host-theater`. Later changes are
 `nixos-rebuild switch --flake .#server2 --target-host root@45.56.119.74`.
+
+## The fleet (t-6f29d2)
+
+Three Linode Nanodes (1 CPU, 1 GB, 25 GB), alike but for their names:
+
+| host | address | region | Linode id |
+|---|---|---|---|
+| fleet-1 | 172.104.215.200 | us-east | 115393114 |
+| fleet-2 | 198.58.105.60 | us-central | 115393116 |
+| fleet-3 | 173.255.242.35 | us-west | 115393119 |
+
+Each is `modules/base.nix` (sshd by key only, the firewall, the journal cap),
+`modules/linode.nix`, `modules/keeper.nix` (keeper as a systemd service, with an
+empty `/var/lib/keeper/.config/keeper/keep.toml`) and `modules/fleet.nix` (7950
+open beside 22). `hosts/fleet-N/configuration.nix` is only the name. What all
+three get goes in `modules/fleet.nix`. There is no Theater root actor here, so no
+`host-theater`, port 7900 or `/etc/host`.
+
+`nix build .#checks.x86_64-linux.fleet -L` boots what they share in a VM beside a
+client: ssh by key only, keeper up with an empty list, 22 and 7950 open and
+another port not. `nix build .#nixosConfigurations.fleet-1.config.system.build.installTest -L`
+partitions a blank disk, installs fleet-1 on it and boots from it. CI runs both.
+
+### Tools
+
+`nix develop` has `linode-cli`, `dnscontrol` and `nixos-anywhere`, at the versions
+flake.lock pins (Colin, 2026-12-31: tools from Nix, not pip).
+
+### Installing one
+
+This wipes the machine. Run it on the box whose key the Linodes have, in this repo at the reviewed commit,
+inside `nix develop`, one machine at a time. Three things have to be right:
+
+- **The key.** `keys/root.pub` is the only key that gets root afterwards, and no
+  password works, over ssh or on Lish. The first command below stops if the key
+  you're using isn't in it. If it isn't, add it to `keys/root.pub` by PR first.
+- **Memory.** nixos-anywhere's installer needs 2 GB (as on server2), so the Nanode
+  is a `g6-standard-1` for the install. `--allow_auto_disk_resize false` keeps the
+  disk at 25 GB: Linode can't shrink one that's partitioned, so without it there
+  is no going back to a Nanode.
+- **Boot.** The Debian disk only boots with Linode's GRUB, the NixOS one only with
+  "Direct Disk". So the install stops before its reboot, the profile is changed,
+  and then the machine is rebooted.
+
+```sh
+name=fleet-1 ip=172.104.215.200 id=115393114
+key=~/.ssh/id_ed25519                        # the runner's, which gets root there now
+export LINODE_CLI_TOKEN=$(cat ~/.config/linode/token)
+
+# 0. the key you're using will still get in afterwards
+grep -qF "$(ssh-keygen -y -f "$key" | cut -d' ' -f2)" keys/root.pub && echo "key ok" || echo "STOP: not in keys/root.pub"
+
+# 1. up to 2 GB, the disk left as it is; wait until it's running again, as g6-standard-1
+linode-cli linodes resize $id --type g6-standard-1 --allow_auto_disk_resize false
+linode-cli linodes view $id --format label,type,status
+
+# 2. install, without the reboot
+nixos-anywhere --flake .#$name --target-host root@$ip -i "$key" --copy-host-keys --phases kexec,disko,install
+
+# 3. boot from the disk from now on, with Linode's network helper off; then reboot into NixOS
+config=$(linode-cli linodes configs-list $id --text --no-headers --format id)
+linode-cli linodes config-update $id $config --kernel linode/direct-disk --helpers.network false
+linode-cli linodes reboot $id
+
+# 4. look
+ssh -i "$key" root@$ip 'hostname; systemctl is-system-running; su - keeper -c "keeper ls"'
+
+# 5. back down to a Nanode (it reboots again), and look again as in 4
+linode-cli linodes resize $id --type g6-nanode-1 --allow_auto_disk_resize false
+```
+
+`--copy-host-keys` keeps the Debian system's ssh host keys, so `known_hosts` stays
+right. If it doesn't come back, Lish shows its console
+(`ssh -t <user>@lish-<region>.linode.com $name`), and it can be installed again
+from Linode's rescue mode.
+
+`bin/deploy` doesn't know these hosts yet: it checks `host-theater` and asks the
+root actor for its status, and they have neither. Until it does, later changes are
+`nixos-rebuild switch --flake .#$name --target-host root@$ip`, from a merged commit.
+
+### Why it's so
+
+- **Three new machines, on Linode, instead of converting the old ones** (Colin,
+  2026-12-31, on t-6f29d2).
+- **Alike but for their names** (decided in building, t-6f29d2): a difference
+  between them would have to be found before it could be trusted, and the packs
+  quorum wants any of them to stand in for another.
+- **server2's Linode parts are shared, not copied** (decided in building,
+  t-6f29d2): it's the same hardware, and that boot and disk are proven there.
+  server2's own system came out of the move unchanged, to the same store path.
+- **keeper's list isn't in the flake yet** (decided in building, t-6f29d2): no app
+  is on it. Declaring it here is the ticket's step 1.
 
 ## Updating server2 (0296)
 

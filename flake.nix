@@ -159,18 +159,33 @@
         # 7950 packs, an app of keeper's (t-16db30): nothing listens until it's on keeper's list
         networking.firewall.allowedTCPPorts = [ 7443 443 7950 ];
       };
+      # the fleet (t-6f29d2): three machines alike, each a name (hosts/fleet-N) on these modules
+      fleetNames = [ "fleet-1" "fleet-2" "fleet-3" ];
+      fleetModules = [ ./modules/base.nix ./modules/keeper.nix ./modules/fleet.nix { host.keeper.package = keeperPkg; } ];
+      fleet = pkgs.lib.genAttrs fleetNames (name: nixpkgs.lib.nixosSystem {
+        inherit system;
+        modules = [ disko.nixosModules.disko ./modules/linode.nix ] ++ fleetModules
+          ++ [ (./hosts + "/${name}/configuration.nix") ];
+      });
     in
     {
-      nixosConfigurations.server2 = nixpkgs.lib.nixosSystem {
+      nixosConfigurations = fleet // { server2 = nixpkgs.lib.nixosSystem {
         inherit system;
         modules = [
           disko.nixosModules.disko
+          ./modules/linode.nix
           ./modules/base.nix
           ./modules/host.nix
           ./modules/keeper.nix
           hostModule
           ./hosts/server2/configuration.nix
         ];
+      }; };
+
+      # what whoever installs and deploys uses, at flake.lock's versions (Colin, 2026-12-31: tools from
+      # Nix, nothing installed by hand): `nix develop`
+      devShells.${system}.default = pkgs.mkShellNoCC {
+        packages = [ pkgs.linode-cli pkgs.dnscontrol pkgs.nixos-anywhere ];
       };
 
       packages.${system} = { theater = theaterPkg; root = rootWasm; root-client = rootClient;
@@ -178,10 +193,14 @@
                              field-viewer = fieldViewer; deployer = deployerWasm; keeper = keeperPkg; };
 
       # the root actor's own test (test.sh under theater) is in colinrozzi/root's CI; here the VM test
-      checks.${system}.server2 = import ./tests/server2.nix {
-        inherit pkgs rootClient;
-        hasRoot = true;
-        modules = [ ./modules/base.nix ./modules/host.nix ./modules/keeper.nix hostModule ];
+      checks.${system} = {
+        server2 = import ./tests/server2.nix {
+          inherit pkgs rootClient;
+          hasRoot = true;
+          modules = [ ./modules/base.nix ./modules/host.nix ./modules/keeper.nix hostModule ];
+        };
+        # what the fleet's machines share, in a VM: all of it but the Linode's disk and boot
+        fleet = import ./tests/fleet.nix { inherit pkgs; modules = fleetModules; };
       };
     };
 }
