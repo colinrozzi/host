@@ -1,0 +1,25 @@
+name: nix-cache
+description: cache.colinrozzi.com as a substituter (signed box-1, by the nixos box), when the password is given. Goes after install-nix-action.
+inputs:
+  cache-password:
+    description: secrets.NIX_CACHE_PASSWORD; without it (a fork's pull request) only cache.nixos.org is used
+    default: ""
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        PASSWORD: ${{ inputs.cache-password }}
+      run: |
+        [ -n "$PASSWORD" ] || { echo "no password: cache.nixos.org only"; exit 0; }
+        # Nix's own netrc-file
+        printf 'machine cache.colinrozzi.com\nlogin nix\npassword %s\n' "$PASSWORD" |
+          sudo install -m600 -o "$USER" /dev/stdin /etc/nix/netrc
+        sudo tee -a /etc/nix/nix.conf >/dev/null <<'EOF'
+        extra-substituters = https://cache.colinrozzi.com
+        extra-trusted-public-keys = box-1:+V6i0m3IAytWdHiS/R0o/Git7VMLZ28WCaxHj2jS6gA=
+        EOF
+        sudo systemctl restart nix-daemon
+        # A run without the cache is right, only slow: so a warning
+        nix store info --store https://cache.colinrozzi.com ||
+          echo "::warning::Nix can't use cache.colinrozzi.com: what it has is compiled here instead"
