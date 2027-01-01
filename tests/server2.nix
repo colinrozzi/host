@@ -488,7 +488,7 @@ pkgs.testers.runNixOSTest {
         ls = "su - keeper -c 'keeper ls --json'"
         server.wait_until_succeeds(ls, timeout=60)
         assert server.succeed(ls).strip() == "[]", server.succeed(ls)
-        assert server.succeed("su - keeper -c 'keeper version'").strip() == "v0.1.1"
+        assert server.succeed("su - keeper -c 'keeper version'").strip() == "v0.1.2"
         pid = server.succeed("systemctl show -p MainPID --value keeper.service").strip()
         assert server.succeed(f"stat -c %U /proc/{pid}").strip() == "keeper"
         assert server.succeed("stat -c '%U %a' /var/lib/keeper").strip() == "keeper 700"
