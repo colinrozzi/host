@@ -87,12 +87,12 @@
       treeView = pkgs.fetchurl {
         url = "https://github.com/colinrozzi/tree-view/releases/download/v0.1.3/tree-view.wasm";
         sha256 = "f504312f3aa7e48dd59a7868d7366307eb340342e5fab1cf8563cb2ee288db06"; };
-      # keeper (t-16db30): colinrozzi/keeper's release v0.1.1, the static binary, by its published
+      # keeper (t-16db30): colinrozzi/keeper's release v0.1.2 (an app may be granted http-client), the static binary, by its published
       # sha256; the same release runs on linode and server3
       keeperPkg = let bin = pkgs.fetchurl {
-        url = "https://github.com/colinrozzi/keeper/releases/download/v0.1.1/keeper-linux-x86_64";
-        sha256 = "79b54e1356b621ff4b8239613d498f327e4bbb2f921fbd352e005484834c59e7"; };
-        in pkgs.runCommandLocal "keeper-0.1.1" { meta.mainProgram = "keeper"; } "install -Dm755 ${bin} $out/bin/keeper";
+        url = "https://github.com/colinrozzi/keeper/releases/download/v0.1.2/keeper-linux-x86_64";
+        sha256 = "de8383f58387be5c405cac611d57167059dd1b39cdfe2ff28e9267e3a9bac5ec"; };
+        in pkgs.runCommandLocal "keeper-0.1.2" { meta.mainProgram = "keeper"; } "install -Dm755 ${bin} $out/bin/keeper";
       # the scopes served to anyone: the lines of hosts/server2/public-scopes that aren't comments,
       # which the node's public door reads and the public viewer's arg scopes repeats
       lines = f: builtins.filter (l: l != "" && builtins.substring 0 1 l != "#")
