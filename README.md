@@ -176,6 +176,8 @@ beside a client VM. It checks:
 
 CI (`.github/workflows/vm-test.yml`) runs it on every PR, with the fleet's
 (`tests/fleet.nix`), and builds the fleet's systems.
+What the nixos box has built, Theater above all, comes from cache.colinrozzi.com
+(`.github/actions/nix-cache`); without its password, in a pull request from a fork, CI compiles it.
 
 ## Installing server2 (colin's step, after review)
 

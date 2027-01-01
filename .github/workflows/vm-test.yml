@@ -27,6 +27,9 @@ jobs:
         with:
           extra_nix_config: |
             system-features = nixos-test benchmark big-parallel kvm
+      - uses: ./.github/actions/nix-cache
+        with:
+          cache-password: ${{ secrets.NIX_CACHE_PASSWORD }}
       - name: The config evaluates (server2's system)
         run: nix eval .#nixosConfigurations.server2.config.system.build.toplevel.drvPath
       - name: The VM test
@@ -47,6 +50,9 @@ jobs:
         with:
           extra_nix_config: |
             system-features = nixos-test benchmark big-parallel kvm
+      - uses: ./.github/actions/nix-cache
+        with:
+          cache-password: ${{ secrets.NIX_CACHE_PASSWORD }}
       - name: The fleet's systems build
         run: |
           nix build --no-link -L \
