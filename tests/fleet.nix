@@ -1,7 +1,7 @@
 # A fleet machine in a VM (t-6f29d2): the modules the three share (not their Linode disk and boot),
 # and a client on the same network. It checks:
 #   - ssh: root logs in with its key; a password is never offered (publickey only)
-#   - keeper: up as its own user, v0.1.2, with an empty list it made
+#   - keeper: up as its own user, v0.1.3, with an empty list it made
 #   - the firewall: from the client, 22 and 7950 are open and another port something listens on isn't
 { pkgs, modules }:
 let
@@ -32,7 +32,7 @@ pkgs.testers.runNixOSTest {
         ls = "su - keeper -c 'keeper ls --json'"
         server.wait_until_succeeds(ls, timeout=60)
         assert server.succeed(ls).strip() == "[]", server.succeed(ls)
-        assert server.succeed("su - keeper -c 'keeper version'").strip() == "v0.1.2"
+        assert server.succeed("su - keeper -c 'keeper version'").strip() == "v0.1.3"
         pid = server.succeed("systemctl show -p MainPID --value keeper.service").strip()
         assert server.succeed(f"stat -c %U /proc/{pid}").strip() == "keeper"
         assert server.succeed("stat -c '%U %s' /var/lib/keeper/.config/keeper/keep.toml").strip() == "keeper 0"
